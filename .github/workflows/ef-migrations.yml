@@ -1,11 +1,15 @@
 # Создание миграций EF Core без локального SDK (облачная сессия Claude, у которой нет доступа к nuget.org).
 # Запуск: push в ветку tools/ef-migrations-<что угодно>. Результат — артефакт «migrations» с папками миграций
-# сервера и сайта; их кладут в свою ветку обычным коммитом. Имена миграций — из переменных ниже.
+# сервера и сайта и коммит с ними в ту же ветку (push от GITHUB_TOKEN новые запуски не вызывает);
+# коммит потом переносят в свою ветку (cherry-pick). Имена миграций — из переменных ниже.
 name: Миграции EF
 
 on:
   push:
     branches: ["tools/ef-migrations*"]
+
+permissions:
+  contents: write
 
 env:
   DOTNET_NOLOGO: true
@@ -44,3 +48,10 @@ jobs:
             ClinicHub.Api/Migrations/
             ClinicHub.Web/Data/Migrations/
             out/
+      - name: Коммит миграций в эту ветку
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ClinicHub.Api/Migrations ClinicHub.Web/Data/Migrations
+          git commit -m "Миграции PostgreSQL: $API_MIGRATION (сервер) и $SITE_MIGRATION (сайт), созданы dotnet ef в CI"
+          git push origin HEAD:${{ github.ref_name }}
