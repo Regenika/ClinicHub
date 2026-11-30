@@ -24,6 +24,19 @@
 
 ---
 
+## 2026-11-30 (вечер) — Свят (сессия Claude) — ветка feature/postgres (от feature/web-mailing)
+
+**Сделано:** переход на PostgreSQL (ADR-0014): Npgsql в сервере и сайте, миграции пересозданы (`InitialCreate`, `InitialSite`)
+workflow «Миграции EF»; страница `/nastroika-bd` и установщик сервера — под PostgreSQL; сайт принимает строку подключения
+от установщика (`config\db-connection.txt` → шифрует). Новый `deploy/update/install-clinic.cmd`: PostgreSQL 17 через winget
+(только localhost), база и пользователь `clinichub` со случайным паролем, сервер, сайт, ночной `pg_dump` (14 копий).
+
+**Не проверено вживую:** установка PostgreSQL через winget и весь `install-clinic` — первый запуск на компьютере клиники.
+
+**Задача Дане:** поставить PostgreSQL локально (README §1), базы SQL Server больше не используются.
+
+**Решения:** [ADR-0014](decisions/0014-postgresql.md).
+
 ## 2026-11-30 — Свят (сессия Claude) — ветка feature/web-mailing
 
 **Сделано:** загрузка выгрузки клиентов Dikidi переносит колонку «согласие на рассылку» в журнал Consents

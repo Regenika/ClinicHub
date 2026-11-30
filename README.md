@@ -17,8 +17,13 @@
 
 ### 1.1. База данных
 
-На этапе разработки сервер работает с SQL Server ([ADR-0009](docs/decisions/0009-sqlserver-for-development.md)): подойдёт LocalDB
-(ставится вместе с Visual Studio), SQL Server Express или Developer. Базу создавать руками не нужно: сервер создаст её сам при первом запуске.
+Сервер и сайт работают с **PostgreSQL** ([ADR-0014](docs/decisions/0014-postgresql.md)). Для разработки проще всего Docker:
+
+```powershell
+docker run -d --name clinichub-pg -p 5432:5432 -e POSTGRES_USER=clinichub -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=clinichub postgres:17
+```
+
+или установщик PostgreSQL 17 для Windows. Таблицы создадут миграции при первом запуске сервера и сайта.
 
 ### 1.2. Секреты (один раз на компьютер)
 
@@ -26,14 +31,12 @@
 
 ```powershell
 cd <папка репозитория>\ClinicHub.Api
-dotnet user-secrets set "ConnectionStrings:ClinicHub" "Server=(localdb)\MSSQLLocalDB;Database=ClinicHub;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=True"
+dotnet user-secrets set "ConnectionStrings:ClinicHub" "Host=localhost;Database=clinichub;Username=clinichub;Password=dev"
 dotnet user-secrets set "Jwt:Secret" "<случайная строка не короче 32 символов>"
 ```
 
-Для SQL Server Express вместо `(localdb)\MSSQLLocalDB` укажите `.\SQLEXPRESS`.
-
 Все возможные настройки перечислены в `ClinicHub.Api/appsettings.example.json`.
-На сервере клиники вместо user-secrets задаются переменные окружения: `ConnectionStrings__ClinicHub`, `Jwt__Secret`.
+На компьютере клиники строку подключения и ключи кладёт установщик (`install-clinic.cmd`) в зашифрованный `config\secrets.dat`.
 Без строки подключения сервер не запустится, без `Jwt:Secret` — запустится только в режиме разработки (со случайным ключом до перезапуска).
 
 Адаптер журнала Dikidi (только чтение, Issue #15) включается, когда заданы все три значения:
@@ -135,16 +138,16 @@ dotnet publish -f net10.0-android -c Release -p:AndroidPackageFormat=apk
 
 ## 6. Сайт (`ClinicHub.Web`)
 
-Сайту нужен SQL Server (ADR-0009): Express, Developer или LocalDB. База общая с сервером — `ClinicHub`, у сайта своя схема `site`.
+Сайту нужен PostgreSQL (ADR-0014). База общая с сервером — `clinichub`, у сайта своя схема `site`.
 Строка подключения в git не хранится, один раз задайте её в user-secrets:
 
 ```powershell
 cd ClinicHub.Web
-dotnet user-secrets set "ConnectionStrings:ClinicHub" "Server=.\SQLEXPRESS;Database=ClinicHub;Trusted_Connection=True;TrustServerCertificate=True"
+dotnet user-secrets set "ConnectionStrings:ClinicHub" "Host=localhost;Database=clinichub;Username=clinichub;Password=dev"
 dotnet run --launch-profile http
 ```
 
-Без строки подключения сайт открывает страницу `/nastroika-bd`: там вводятся сервер, логин и пароль SQL Server, подключение
+Без строки подключения сайт открывает страницу `/nastroika-bd`: там вводятся сервер, пользователь и пароль PostgreSQL, подключение
 проверяется и сохраняется зашифрованным в `ClinicHub.Web/config` (папка в `.gitignore`). Так его настраивают на компьютере клиники.
 
 Сайт откроется на `http://localhost:5242`. При запуске он сам применяет миграции схемы `site`, а пустую базу заполняет из

@@ -90,6 +90,12 @@ public sealed class DbConnectionStore(
 
     public string SettingsFile => Path.Combine(ConfigDirectory(config, env), "db-connection.dat");
 
+    /// <summary>
+    /// Строку подключения кладёт установщик (deploy/update/install-clinic.ps1) открытым текстом в папку config,
+    /// доступную только службе и администраторам. При запуске сайт шифрует её в db-connection.dat и удаляет файл.
+    /// </summary>
+    public string PlainSettingsFile => Path.Combine(ConfigDirectory(config, env), "db-connection.txt");
+
     /// <summary>Папка с настройками, которые сайт пишет сам. Служба может писать только сюда и в logs.</summary>
     public static string ConfigDirectory(IConfiguration config, IHostEnvironment env) =>
         Path.Combine(env.ContentRootPath, config["Database:ConfigDirectory"] ?? "config");
@@ -108,6 +114,7 @@ public sealed class DbConnectionStore(
         }
         else
         {
+            AdoptPlainFile();
             ConnectionString = ReadFile();
         }
 
@@ -211,6 +218,27 @@ public sealed class DbConnectionStore(
         finally
         {
             _gate.Release();
+        }
+    }
+
+    private void AdoptPlainFile()
+    {
+        if (!File.Exists(PlainSettingsFile))
+            return;
+        try
+        {
+            var cs = File.ReadAllText(PlainSettingsFile).Trim();
+            if (cs.Length > 0)
+            {
+                _ = new NpgsqlConnectionStringBuilder(cs); // неверная строка — исключение, файл остаётся для разбора
+                File.WriteAllText(SettingsFile, _protector.Protect(cs));
+                logger.LogInformation("Подключение к базе от установщика принято и зашифровано");
+            }
+            File.Delete(PlainSettingsFile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or FormatException)
+        {
+            logger.LogError(ex, "Не удалось принять подключение к базе из {File}", PlainSettingsFile);
         }
     }
 

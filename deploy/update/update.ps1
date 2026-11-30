@@ -22,7 +22,7 @@ $version = if (Test-Path (Join-Path $PSScriptRoot "VERSION.txt")) { (Get-Content
 Write-Host "Обновление ClinicHub до версии $version" -ForegroundColor Cyan
 
 if (-not (Get-Service -Name "ClinicHub API" -ErrorAction SilentlyContinue)) {
-    Done "Сервер ClinicHub на этом компьютере не установлен. Сначала первая установка: api\install.cmd, затем web\install.cmd." Yellow
+    Done "Сервер ClinicHub на этом компьютере не установлен. Для первой установки запустите install-clinic.cmd: он поставит PostgreSQL, базу, сервер и сайт." Yellow
     return
 }
 
