@@ -168,7 +168,7 @@ public static class ConsentEndpoints
         if (granted is null)
             return "Укажите granted: true — согласие дано, false — отозвано.";
         if (source is not { } s || !Enum.IsDefined(s))
-            return "Укажите source: PaperForm, Site, Bot, Verbal, Import или Sms.";
+            return "Укажите source: PaperForm, Site, Bot, Verbal, Import, Dikidi или Sms.";
         // ARCHITECTURE §3.2: архив и импорт согласия на рекламу не дают — только новая форма от пациента.
         if (s == ConsentSource.Import && p == MessagePurpose.Marketing && granted == true)
             return "Импорт не даёт согласия на рекламу: нужна новая форма согласия от пациента.";
