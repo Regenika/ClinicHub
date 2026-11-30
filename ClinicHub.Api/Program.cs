@@ -68,16 +68,16 @@ builder.Services.AddSingleton(new IntegrationOptions
 });
 
 // ── БД (EF Core) ────────────────────────────────────────────────────────────
-// Сейчас SQL Server, перед продом — PostgreSQL (ADR-0009). Код запросов пишем переносимо: только LINQ.
+// PostgreSQL (ADR-0014; до этого SQL Server по ADR-0009). Код запросов пишем переносимо: только LINQ.
 // Схемы site и catalog занимают сайт и каталог (ADR-0007, ADR-0008), таблицы сервера — в схеме по умолчанию.
 var connectionString = builder.Configuration.GetConnectionString("ClinicHub");
 if (string.IsNullOrWhiteSpace(connectionString))
     StartupError.Fail(eventLog,
         "Не задана строка подключения к базе (ConnectionStrings:ClinicHub). " +
         "На компьютере разработчика: dotnet user-secrets set \"ConnectionStrings:ClinicHub\" " +
-        "\"Server=(localdb)\\MSSQLLocalDB;Database=ClinicHub;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=True\" " +
-        "(или Server=.\\SQLEXPRESS для SQL Server Express). На сервере: переменная окружения ConnectionStrings__ClinicHub.");
-builder.Services.AddDbContext<ClinicHubDbContext>(options => options.UseSqlServer(connectionString ?? ""));
+        "\"Host=localhost;Database=clinichub;Username=clinichub;Password=...\". " +
+        "На сервере клиники строку пишет установщик в config\\appsettings.Production.json.");
+builder.Services.AddDbContext<ClinicHubDbContext>(options => options.UseNpgsql(connectionString ?? ""));
 
 // ── Сервисы ─────────────────────────────────────────────────────────────────
 builder.Services.AddHttpContextAccessor();

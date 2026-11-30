@@ -1,5 +1,5 @@
 using ClinicHub.Api.Services;
-using Microsoft.Data.SqlClient;
+using Npgsql;
 
 namespace ClinicHub.Api.Data;
 
@@ -89,15 +89,25 @@ public sealed class DatabaseStartupService(
     /// <summary>Причина человеческими словами. Строку подключения и пароль не выводим.</summary>
     internal static string Explain(Exception ex)
     {
-        var sql = ex as SqlException ?? ex.InnerException as SqlException;
-        return sql?.Number switch
+        var pg = ex as PostgresException ?? ex.InnerException as PostgresException;
+        if (pg is not null)
         {
-            // 10061 — компьютер отклонил подключение (SQL Server не слушает этот порт), 11001/11004 — имя не найдено.
-            -1 or 53 or 2 or 40 or 10061 or 11001 or 11004 => "сервер базы данных не найден или недоступен по сети (проверьте адрес и VPN или туннель до компьютера с базой).",
-            -2 or 10060 =>"сервер базы данных не ответил вовремя (медленная или прерванная связь).",
-            18456 => "SQL Server не принял логин или пароль из строки подключения.",
-            4060 => "база данных из строки подключения не найдена или у логина нет к ней доступа.",
-            _ => $"{ex.GetType().Name}: {ex.Message}",
-        };
+            return pg.SqlState switch
+            {
+                "28P01" or "28000" => "PostgreSQL не принял пользователя или пароль из строки подключения.",
+                "3D000" => "база данных из строки подключения не найдена.",
+                "42501" => "у пользователя базы нет прав на эту операцию.",
+                "57P03" => "PostgreSQL ещё запускается.",
+                _ => $"PostgreSQL: {pg.MessageText} ({pg.SqlState})",
+            };
+        }
+        var npg = ex as NpgsqlException ?? ex.InnerException as NpgsqlException;
+        if (npg is not null)
+        {
+            return npg.InnerException is TimeoutException
+                ? "сервер базы данных не ответил вовремя."
+                : "сервер базы данных не найден или недоступен (проверьте, что служба PostgreSQL запущена).";
+        }
+        return $"{ex.GetType().Name}: {ex.Message}";
     }
 }

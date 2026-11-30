@@ -211,3 +211,13 @@ public class ClinicHubDbContext : DbContext
         ConsentModel.Configure(modelBuilder);
     }
 }
+/// <summary>Для dotnet ef: миграции создаются без запуска сервера и без настоящей базы (ADR-0014).</summary>
+public sealed class ClinicHubDbContextDesignFactory : Microsoft.EntityFrameworkCore.Design.IDesignTimeDbContextFactory<ClinicHubDbContext>
+{
+    public ClinicHubDbContext CreateDbContext(string[] args)
+    {
+        var options = new DbContextOptionsBuilder<ClinicHubDbContext>();
+        options.UseNpgsql("Host=localhost;Database=clinichub;Username=clinichub");
+        return new ClinicHubDbContext(options.Options);
+    }
+}

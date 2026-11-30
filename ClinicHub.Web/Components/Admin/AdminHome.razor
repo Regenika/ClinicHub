@@ -45,8 +45,8 @@
         {
             if (Db.ConnectionString is not { } cs)
                 return "не подключена";
-            var b = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(cs);
-            return $"{b.DataSource}, база {b.InitialCatalog}";
+            var b = new Npgsql.NpgsqlConnectionStringBuilder(cs);
+            return $"{b.Host}, база {b.Database}";
         }
     }
 

@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using ClinicHub.Web.Site;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Data.SqlClient;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClinicHub.Web.Data;
@@ -9,47 +9,45 @@ namespace ClinicHub.Web.Data;
 /// <summary>Данные со страницы «Подключение к базе данных».</summary>
 public sealed class DbConnectionForm
 {
-    /// <summary>Адрес SQL Server: «192.168.1.10\SQLEXPRESS», «sql-server,1433», «.\SQLEXPRESS».</summary>
-    public string? Server { get; set; }
-    public string? Database { get; set; } = "ClinicHub";
-    /// <summary>Логин SQL Server. Пусто — вход Windows от имени учётной записи сайта.</summary>
-    public string? Login { get; set; }
+    /// <summary>Адрес PostgreSQL: «localhost», «192.168.1.10», через двоеточие — порт: «localhost:5433».</summary>
+    public string? Server { get; set; } = "localhost";
+    public string? Database { get; set; } = "clinichub";
+    /// <summary>Пользователь PostgreSQL.</summary>
+    public string? Login { get; set; } = "clinichub";
     public string? Password { get; set; }
-    /// <summary>В сети клиники у SQL Server обычно самоподписанный сертификат, без этого шифрованное подключение не установится.</summary>
-    public bool TrustServerCertificate { get; set; } = true;
 
     public string ToConnectionString()
     {
-        var b = new SqlConnectionStringBuilder
+        var server = Server?.Trim() ?? "";
+        var port = 5432;
+        var colon = server.LastIndexOf(':');
+        if (colon > 0 && int.TryParse(server[(colon + 1)..], out var p))
         {
-            DataSource = Server?.Trim() ?? "",
-            InitialCatalog = string.IsNullOrWhiteSpace(Database) ? "ClinicHub" : Database.Trim(),
-            TrustServerCertificate = TrustServerCertificate,
-            ConnectTimeout = 10,
+            port = p;
+            server = server[..colon];
+        }
+        var b = new NpgsqlConnectionStringBuilder
+        {
+            Host = server,
+            Port = port,
+            Database = string.IsNullOrWhiteSpace(Database) ? "clinichub" : Database.Trim(),
+            Username = Login?.Trim() ?? "",
+            Password = Password ?? "",
+            Timeout = 10,
             ApplicationName = "ClinicHub.Web",
         };
-        if (string.IsNullOrWhiteSpace(Login))
-        {
-            b.IntegratedSecurity = true;
-        }
-        else
-        {
-            b.UserID = Login.Trim();
-            b.Password = Password ?? "";
-        }
         return b.ConnectionString;
     }
 
-    /// <summary>Форма для повторного показа: адрес, база и логин, но не пароль.</summary>
+    /// <summary>Форма для повторного показа: адрес, база и пользователь, но не пароль.</summary>
     public static DbConnectionForm FromConnectionString(string connectionString)
     {
-        var b = new SqlConnectionStringBuilder(connectionString);
+        var b = new NpgsqlConnectionStringBuilder(connectionString);
         return new DbConnectionForm
         {
-            Server = b.DataSource,
-            Database = b.InitialCatalog,
-            Login = b.IntegratedSecurity ? "" : b.UserID,
-            TrustServerCertificate = b.TrustServerCertificate,
+            Server = b.Port == 5432 ? b.Host : $"{b.Host}:{b.Port}",
+            Database = b.Database,
+            Login = b.Username,
         };
     }
 }
@@ -119,7 +117,7 @@ public sealed class DbConnectionStore(
             return;
         }
         State = DbState.Connecting;
-        logger.LogInformation("Подключаюсь к базе: сервер {Server}", new SqlConnectionStringBuilder(ConnectionString).DataSource);
+        logger.LogInformation("Подключаюсь к базе: сервер {Server}", new NpgsqlConnectionStringBuilder(ConnectionString).Host);
         await ActivateAsync(ConnectionString, ct);
         if (State == DbState.Ready)
             logger.LogInformation("База сайта готова");
@@ -161,9 +159,9 @@ public sealed class DbConnectionStore(
         ConnectionString = cs;
         State = DbState.Ready;
         LastError = null;
-        var b = new SqlConnectionStringBuilder(cs);
-        logger.LogInformation("Подключение к базе сохранено: сервер {Server}, база {Database}, {Auth}",
-            b.DataSource, b.InitialCatalog, b.IntegratedSecurity ? "вход Windows" : "логин " + b.UserID);
+        var b = new NpgsqlConnectionStringBuilder(cs);
+        logger.LogInformation("Подключение к базе сохранено: сервер {Server}, база {Database}, пользователь {User}",
+            b.Host, b.Database, b.Username);
         return null;
     }
 
@@ -195,13 +193,13 @@ public sealed class DbConnectionStore(
             await SiteSeeder.MigrateAndSeedAsync(cs, content, logger, ct);
             return null;
         }
-        catch (SqlException ex)
+        catch (NpgsqlException ex)
         {
             return Explain(ex);
         }
-        catch (InvalidOperationException ex) when (ex.InnerException is SqlException sql)
+        catch (InvalidOperationException ex) when (ex.InnerException is NpgsqlException npg)
         {
-            return Explain(sql);
+            return Explain(npg);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -240,21 +238,19 @@ public sealed class DbConnectionStore(
         }
     }
 
-    /// <summary>Понятная причина по коду ошибки SQL Server; исходный текст — в скобках, для разработчика.</summary>
-    private static string Explain(SqlException ex)
+    /// <summary>Понятная причина по коду ошибки PostgreSQL; исходный текст — в скобках, для разработчика.</summary>
+    private static string Explain(NpgsqlException ex)
     {
-        var reason = ex.Number switch
-        {
-            18456 => "Неверный логин или пароль, или для логина не включён вход по паролю на сервере.",
-            18452 => "Сервер не принимает вход Windows от этой учётной записи. Укажите логин и пароль SQL Server.",
-            4060 => "У логина нет доступа к этой базе.",
-            262 or 1802 => "Базы ещё нет, а создать её у логина нет прав. Создайте базу на сервере или дайте логину право dbcreator.",
-            // Сетевые ошибки: имя не найдено, экземпляр не найден, порт закрыт, таймаут.
-            -1 or 2 or 26 or 40 or 53 or 64 or 121 or 258 or 1225 or 10060 or 10061 or 11001 =>
-                "Сервер не найден или не отвечает. Проверьте адрес, что SQL Server запущен, в нём включён TCP/IP, а порт открыт в брандмауэре.",
-            -2146893019 => "Сервер предъявил сертификат, которому компьютер не доверяет. Включите «Доверять сертификату сервера».",
-            _ => "Не удалось подключиться к базе.",
-        };
+        var reason = ex is PostgresException pg
+            ? pg.SqlState switch
+            {
+                "28P01" => "Неверный пользователь или пароль.",
+                "28000" => "Сервер не пускает этого пользователя с этого компьютера (pg_hba.conf).",
+                "3D000" => "Такой базы на сервере нет. Её создаёт установщик ClinicHub (или CREATE DATABASE).",
+                "42501" => "У пользователя нет прав на базу или схему. Владельцем базы должен быть этот пользователь.",
+                _ => "PostgreSQL вернул ошибку.",
+            }
+            : "Сервер не найден или не отвечает. Проверьте адрес и что служба PostgreSQL запущена.";
         return $"{reason} ({ex.Message})";
     }
 }
