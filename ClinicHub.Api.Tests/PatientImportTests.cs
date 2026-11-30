@@ -1,4 +1,5 @@
 using ClinicHub.Api.Data;
+using ClinicHub.Api.Modules.Consents;
 using ClinicHub.Api.Services;
 using ClinicHub.Core.Dtos;
 using ClinicHub.Core.Entities;
@@ -79,5 +80,45 @@ public class PatientImportTests
 
         Assert.Equal(1, result.Created);
         Assert.Equal(0, await db.Patients.CountAsync());
+    }
+
+    [Fact]
+    public async Task DikidiConsentGrantedOnlyWhereJournalIsEmpty()
+    {
+        await using var db = NewDb();
+        var revoked = new Patient { FullName = "Тестов Отказ", Phone = "+79000000011" };
+        var unsubscribed = new Patient { FullName = "Тестов Стоп", Phone = "+79000000012", IsSubscribed = false };
+        var plain = new Patient { FullName = "Тестова Без", Phone = "+79000000013" };
+        db.Patients.AddRange(revoked, unsubscribed, plain);
+        await db.SaveChangesAsync();
+        db.ConsentRecords.Add(new ConsentRecord
+        {
+            PatientId = revoked.Id, Purpose = MessagePurpose.Marketing, Channel = ConsentChannel.Sms,
+            Granted = false, Source = ConsentSource.Sms, At = DateTime.UtcNow.AddDays(-1),
+        });
+        await db.SaveChangesAsync();
+
+        var result = await PatientImport.ApplyAsync(db, new PatientImportRequestDto
+        {
+            ConsentEvidence = "Dikidi, тест",
+            Rows =
+            [
+                new() { FullName = "Тестов Отказ", Phone = "89000000011", MarketingConsent = true },
+                new() { FullName = "Тестов Стоп", Phone = "89000000012", MarketingConsent = true },
+                new() { FullName = "Тестова Без", Phone = "89000000013", MarketingConsent = true },
+                new() { FullName = "Тестов Новый", Phone = "89000000014", MarketingConsent = true },
+                new() { FullName = "Тестова Нет", Phone = "89000000015", MarketingConsent = false },
+            ],
+        }, CancellationToken.None, byUserId: null, byLogin: "admin");
+
+        Assert.Equal(2, result.ConsentsAdded);
+        Assert.Equal(2, result.ConsentsKept);
+        var granted = await db.ConsentRecords.Where(r => r.Source == ConsentSource.Dikidi).Select(r => r.PatientId).ToListAsync();
+        var fresh = await db.Patients.SingleAsync(p => p.Phone == "+79000000014");
+        Assert.Equal(new[] { plain.Id, fresh.Id }.OrderBy(i => i), granted.OrderBy(i => i));
+        // Отказ по «СТОП» остаётся действующим.
+        var decision = ConsentRules.Evaluate(revoked, await db.ConsentRecords.Where(r => r.PatientId == revoked.Id).ToListAsync(),
+            MessagePurpose.Marketing, ConsentChannel.Sms, DateTime.UtcNow);
+        Assert.False(decision.Allowed);
     }
 }

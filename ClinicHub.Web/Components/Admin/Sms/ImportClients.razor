@@ -39,6 +39,23 @@
             @ColumnSelect("Дата рождения", file.BirthCol, v => file.BirthCol = v)
             @ColumnSelect("Почта", file.EmailCol, v => file.EmailCol = v)
         </div>
+        <div class="admin-form__row">
+            @ColumnSelect("Согласие на рассылку (Dikidi)", file.ConsentCol, v => file.ConsentCol = v)
+        </div>
+        @if (file.ConsentCol is not null)
+        {
+            <div class="notice" role="note">
+                <b>Согласия на рекламу из Dikidi.</b> Где в этой колонке «да», пациенту отметим согласие на рекламу по SMS
+                (источник «Dikidi», в журнале будет файл и кто загрузил). Тех, кто уже отказался или ответил «СТОП», не трогаем.
+                Проверьте, как поняли значения:
+                <ul class="small" style="margin: 6px 0 0; padding-left: 18px">
+                    @foreach (var (value, count, means) in file.ConsentValues())
+                    {
+                        <li>«@value» — @count: @(means == true ? "согласие" : means == false ? "нет согласия" : "не понятно, не отмечаем")</li>
+                    }
+                </ul>
+            </div>
+        }
         @if (file.Ready)
         {
             <div class="stack-sm">
@@ -52,9 +69,9 @@
             </div>
             <div class="m-actions">
                 <button type="button" class="btn btn--outline" disabled="@busy" @onclick="() => RunAsync(true)">Проверить</button>
-                @if (check is not null && check.Created + check.Updated > 0)
+                @if (check is not null && !done && check.Created + check.Updated + check.ConsentsAdded > 0)
                 {
-                    <button type="button" class="btn btn--primary" disabled="@busy" @onclick="() => RunAsync(false)">Загрузить: новых @check.Created</button>
+                    <button type="button" class="btn btn--primary" disabled="@busy" @onclick="() => RunAsync(false)">Загрузить</button>
                 }
                 @if (busy)
                 {
@@ -71,6 +88,10 @@
             <div class="m-grid">
                 <div class="m-stat m-stat--accent"><div class="muted small">@(done ? "Добавлено" : "Новых")</div><div class="m-stat__value">@check.Created</div></div>
                 <div class="m-stat"><div class="muted small">Уже были</div><div class="m-stat__value">@(check.Updated + check.Unchanged)</div><div class="muted small">дополнили: @check.Updated</div></div>
+                @if (file.ConsentCol is not null)
+                {
+                    <div class="m-stat"><div class="muted small">Согласий на рекламу</div><div class="m-stat__value">@check.ConsentsAdded</div><div class="muted small">уже было отказов или записей: @check.ConsentsKept</div></div>
+                }
                 <div class="m-stat"><div class="muted small">Пропущено</div><div class="m-stat__value">@(check.BadPhone + check.Duplicates)</div><div class="muted small">без мобильного: @check.BadPhone, повторы: @check.Duplicates</div></div>
             </div>
             @if (done)
@@ -88,6 +109,7 @@
     [Parameter] public EventCallback OnImported { get; set; }
 
     private ClientsFile? file;
+    private string fileName = "";
     private PatientImportResultDto? check;
     private bool busy, done;
     private string? error, progress;
@@ -130,6 +152,7 @@
             await e.File.OpenReadStream(ClientsFile.MaxBytes).CopyToAsync(ms);
             ms.Position = 0;
             file = ClientsFile.Read(ms, e.File.Name);
+            fileName = e.File.Name;
             if (file.Rows.Count == 0)
                 error = "В файле нет строк с клиентами.";
         }
@@ -150,6 +173,8 @@
         busy = true;
         error = null;
         var rows = file.ToRows();
+        var evidence = $"Dikidi, {fileName}, {DateTime.Now:dd.MM.yyyy}";
+        if (evidence.Length > 100) evidence = evidence[..100];
         var total = new PatientImportResultDto();
         try
         {
@@ -157,13 +182,15 @@
             {
                 progress = $"{Math.Min(i + Chunk, rows.Count)} из {rows.Count}…";
                 StateHasChanged();
-                var r = await Api.ImportPatientsAsync(new PatientImportRequestDto { Rows = rows.Skip(i).Take(Chunk).ToList(), DryRun = dryRun });
+                var r = await Api.ImportPatientsAsync(new PatientImportRequestDto { Rows = rows.Skip(i).Take(Chunk).ToList(), DryRun = dryRun, ConsentEvidence = evidence });
                 total.Total += r.Total;
                 total.Created += r.Created;
                 total.Updated += r.Updated;
                 total.Unchanged += r.Unchanged;
                 total.BadPhone += r.BadPhone;
                 total.Duplicates += r.Duplicates;
+                total.ConsentsAdded += r.ConsentsAdded;
+                total.ConsentsKept += r.ConsentsKept;
             }
             check = total;
             done = !dryRun;

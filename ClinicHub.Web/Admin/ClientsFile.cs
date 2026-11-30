@@ -23,6 +23,8 @@ public sealed class ClientsFile
     public int? PhoneCol { get; set; }
     public int? BirthCol { get; set; }
     public int? EmailCol { get; set; }
+    /// <summary>Колонка «согласие на рассылку» из Dikidi (ADR-0013). Не выбрана — согласия не переносятся.</summary>
+    public int? ConsentCol { get; set; }
 
     static ClientsFile() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -81,6 +83,7 @@ public sealed class ClientsFile
         PhoneCol ??= Find(h => Is(h, "телефон", "phone", "мобильн"));
         BirthCol = Find(h => Is(h, "рожден", "birth", "д.р", "др.") || h.Trim().Equals("ДР", StringComparison.OrdinalIgnoreCase));
         EmailCol = Find(h => Is(h, "mail", "почт"));
+        ConsentCol = Find(h => Is(h, "рассыл", "реклам", "согласи"));
         NameCol = Find(h => Is(h, "фио", "full name") || h.Trim().Equals("клиент", StringComparison.OrdinalIgnoreCase));
         LastNameCol = Find(h => Is(h, "фамил", "last name"));
         FirstNameCol = Find(h => h.Trim().Equals("имя", StringComparison.OrdinalIgnoreCase) || Is(h, "first name"));
@@ -130,6 +133,34 @@ public sealed class ClientsFile
         return DateTime.TryParseExact(s, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var r) ? r.Date : null;
     }
 
+    private static readonly string[] Yes = ["да", "yes", "true", "1", "+", "✓", "✔", "v", "x", "разрешено", "разрешена", "согласен", "согласна", "есть", "вкл", "включено"];
+    private static readonly string[] No = ["нет", "no", "false", "0", "-", "—", "запрещено", "запрещена", "отказ", "не согласен", "не согласна", "выкл", "выключено"];
+
+    /// <summary>Значение колонки согласия: true — «да», false — «нет», null — пусто или непонятно.</summary>
+    public bool? ConsentOf(object?[] row)
+    {
+        if (ConsentCol is not int i || i >= row.Length || row[i] is null)
+            return null;
+        if (row[i] is bool b)
+            return b;
+        if (row[i] is double d)
+            return d != 0;
+        var s = Text(row, ConsentCol).Trim().ToLowerInvariant();
+        if (s.Length == 0)
+            return null;
+        if (No.Contains(s) || s.StartsWith("не ") || s.StartsWith("нет"))
+            return false;
+        if (Yes.Contains(s) || s.StartsWith("да") || s.StartsWith("разреш") || s.StartsWith("соглас"))
+            return true;
+        return null;
+    }
+
+    /// <summary>Различные значения колонки согласия с количеством — чтобы человек увидел, что считаем «да».</summary>
+    public List<(string Value, int Count, bool? Means)> ConsentValues() => ConsentCol is null ? new() : Rows
+        .GroupBy(r => Text(r, ConsentCol))
+        .Select(g => (Value: g.Key.Length == 0 ? "(пусто)" : g.Key, Count: g.Count(), Means: ConsentOf(g.First())))
+        .OrderByDescending(x => x.Count).Take(8).ToList();
+
     public List<PatientImportRowDto> ToRows() => Rows
         .Select(r => new PatientImportRowDto
         {
@@ -137,6 +168,7 @@ public sealed class ClientsFile
             Phone = PhoneOf(r),
             DateOfBirth = BirthOf(r),
             Email = EmailCol is null ? null : NullIfEmpty(Text(r, EmailCol)),
+            MarketingConsent = ConsentOf(r),
         })
         .Where(r => r.FullName.Length > 0 || r.Phone.Length > 0)
         .ToList();

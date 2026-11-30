@@ -138,13 +138,13 @@ public static class PatientsEndpoints
     }
 
     /// <summary>Загрузка клиентов из файла (Dikidi «Клиенты»). Не больше 5000 строк за раз; DryRun — только посчитать.</summary>
-    private static async Task<IResult> Import(PatientImportRequestDto dto, Data.ClinicHubDbContext db, CancellationToken ct)
+    private static async Task<IResult> Import(PatientImportRequestDto dto, Data.ClinicHubDbContext db, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct)
     {
         if (dto.Rows.Count == 0)
             return Results.BadRequest("В файле нет строк.");
         if (dto.Rows.Count > Services.PatientImport.MaxRows)
             return Results.BadRequest($"Не больше {Services.PatientImport.MaxRows} строк за раз.");
-        return Results.Ok(await Services.PatientImport.ApplyAsync(db, dto, ct));
+        return Results.Ok(await Services.PatientImport.ApplyAsync(db, dto, ct, user.GetUserId(), user.Identity?.Name));
     }
 
     private static async Task<IResult> GetById(int id, Data.ClinicHubDbContext db)
