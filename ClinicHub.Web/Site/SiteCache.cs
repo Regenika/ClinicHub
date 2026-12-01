@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using ClinicHub.Web.Data;
-using Microsoft.Data.SqlClient;
+using Npgsql;
 
 namespace ClinicHub.Web.Site;
 
@@ -68,9 +68,10 @@ public sealed class SiteCache(DbConnectionStore store, TimeProvider clock, ILogg
     /// <summary>Ошибка связи с базой (таймаут, сервер не отвечает), а не ошибка в коде.</summary>
     public static bool IsDatabaseUnavailable(Exception ex) => ex switch
     {
-        SqlException => true,
+        PostgresException => false,
+        NpgsqlException => true,
         TimeoutException => true,
-        InvalidOperationException { InnerException: SqlException } => true,
+        InvalidOperationException { InnerException: NpgsqlException and not PostgresException } => true,
         Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException => true,
         _ => false,
     };

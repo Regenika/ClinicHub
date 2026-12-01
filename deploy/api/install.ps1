@@ -19,12 +19,15 @@
 #
 # -ChangeSecrets — спросить подключение к базе и Dikidi заново (например, сменился пароль базы).
 # -Unattended — без вопросов (так ставит автообновление); секреты должны быть уже заданы прошлой установкой.
+# -ConnectionString — строка подключения к PostgreSQL готовой (её передаёт install-clinic.ps1, который сам ставит
+#   PostgreSQL и создаёт базу); о базе тогда не спрашиваем.
 
 param(
     [int]$Port = 5112,
     [string]$InstallDir = "C:\ClinicHub\Api",
     [switch]$ChangeSecrets,
-    [switch]$Unattended
+    [switch]$Unattended,
+    [string]$ConnectionString
 )
 
 $ErrorActionPreference = "Stop"
@@ -79,51 +82,47 @@ $logsDir = Join-Path $InstallDir "logs"
 $secretsDat = Join-Path $configDir "secrets.dat"
 $secretsJson = Join-Path $configDir "secrets.json"
 $haveSecrets = (Test-Path $secretsDat) -or (Test-Path $secretsJson)
-$askSecrets = $ChangeSecrets -or -not $haveSecrets
-if ($askSecrets -and $Unattended) {
+$askSecrets = $ChangeSecrets -or -not $haveSecrets -or $ConnectionString
+if ($askSecrets -and $Unattended -and -not $ConnectionString) {
     Fail "Секреты сервера ещё не заданы. Запустите install.cmd вручную: он спросит подключение к базе."
 }
 
 # ── Секреты (спрашиваем до остановки прошлой версии: если передумали, сервер продолжает работать) ──
 $secrets = [ordered]@{}
 if ($askSecrets) {
-    Step "Подключение к базе данных"
-    Write-Host "SQL Server с базой ClinicHub обычно стоит на другом компьютере (доступ по VPN или туннелю)."
-    Write-Host "Нужен логин SQL Server (вход Windows отсюда к другому компьютеру не подойдёт)."
-    $server = Read-Host "Сервер (например 10.8.1.1,1433 или 192.168.1.10\SQLEXPRESS)"
-    $database = Read-Host "База данных [ClinicHub]"
-    if ([string]::IsNullOrWhiteSpace($database)) { $database = "ClinicHub" }
-    $login = Read-Host "Логин SQL Server"
-    $securePassword = Read-Host "Пароль" -AsSecureString
-    $password = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword))
-    if ([string]::IsNullOrWhiteSpace($server) -or [string]::IsNullOrWhiteSpace($login)) {
-        Fail "Нужны адрес сервера и логин SQL Server."
-    }
+    if ($ConnectionString) {
+        $secrets["ConnectionStrings:ClinicHub"] = $ConnectionString
+    } else {
+        Step "Подключение к базе данных (PostgreSQL)"
+        Write-Host "Если PostgreSQL ещё не стоит на этом компьютере, закройте окно и запустите install-clinic.cmd: он поставит и настроит базу сам."
+        $server = Read-Host "Сервер [localhost]"
+        if ([string]::IsNullOrWhiteSpace($server)) { $server = "localhost" }
+        $dbPort = Read-Host "Порт [5432]"
+        if ([string]::IsNullOrWhiteSpace($dbPort)) { $dbPort = "5432" }
+        $database = Read-Host "База данных [clinichub]"
+        if ([string]::IsNullOrWhiteSpace($database)) { $database = "clinichub" }
+        $login = Read-Host "Пользователь [clinichub]"
+        if ([string]::IsNullOrWhiteSpace($login)) { $login = "clinichub" }
+        $securePassword = Read-Host "Пароль" -AsSecureString
+        $password = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword))
 
-    $csb = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
-    $csb["Data Source"] = $server.Trim()
-    $csb["Initial Catalog"] = $database.Trim()
-    $csb["User ID"] = $login.Trim()
-    $csb["Password"] = $password
-    $csb["TrustServerCertificate"] = $true
-    $csb["MultipleActiveResultSets"] = $true
-    $csb["Connect Timeout"] = 15
-
-    Write-Host "Проверяю подключение..."
-    $connection = New-Object System.Data.SqlClient.SqlConnection($csb.ConnectionString)
-    try {
-        $connection.Open()
-        Write-Host "Подключение есть." -ForegroundColor Green
-    } catch {
-        $reason = if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
-        Write-Host "Не удалось подключиться: $reason" -ForegroundColor Yellow
-        Write-Host "Если база сейчас просто недоступна (VPN не поднят), можно продолжить: сервер будет подключаться сам каждые 30 секунд." -ForegroundColor Yellow
-        $answer = Read-Host "Продолжить установку? (д/н)"
-        if ($answer -notmatch '^(д|y)') { Fail "Установка отменена: проверьте адрес, логин и пароль базы и запустите install.cmd снова." }
-    } finally {
-        $connection.Dispose()
+        Write-Host "Проверяю, что сервер базы отвечает..."
+        $tcp = New-Object Net.Sockets.TcpClient
+        try {
+            $tcp.Connect($server.Trim(), [int]$dbPort)
+            Write-Host "Сервер отвечает." -ForegroundColor Green
+        } catch {
+            Write-Host "Сервер базы не отвечает на ${server}:${dbPort}." -ForegroundColor Yellow
+            Write-Host "Можно продолжить: сервер ClinicHub будет подключаться сам каждые 30 секунд." -ForegroundColor Yellow
+            $answer = Read-Host "Продолжить установку? (д/н)"
+            if ($answer -notmatch '^(д|y)') { Fail "Установка отменена: проверьте адрес базы и запустите install.cmd снова." }
+        } finally {
+            $tcp.Dispose()
+        }
+        # В пароле могут быть «;» и кавычки: экранируем по правилам строки подключения Npgsql.
+        $pwQuoted = "'" + $password.Replace("'", "''") + "'"
+        $secrets["ConnectionStrings:ClinicHub"] = "Host=$($server.Trim());Port=$dbPort;Database=$($database.Trim());Username=$($login.Trim());Password=$pwQuoted"
     }
-    $secrets["ConnectionStrings:ClinicHub"] = $csb.ConnectionString
 
     # Секрет токенов входа: случайный, задаётся один раз. При смене секретов прежний сохраняется в secrets.dat
     # (ключи, которых нет в secrets.json, сервер не трогает) — иначе всем пришлось бы войти заново.
@@ -134,7 +133,7 @@ if ($askSecrets) {
     }
 
     Step "Dikidi (журнал записи, только чтение)"
-    $dikidi = Read-Host "Подключить Dikidi сейчас? Нужна отдельная учётка сотрудника (д/н) [н]"
+    $dikidi = if ($Unattended) { "н" } else { Read-Host "Подключить Dikidi сейчас? Нужна отдельная учётка сотрудника (д/н) [н]" }
     if ($dikidi -match '^(д|y)') {
         $secrets["Dikidi:Phone"] = Read-Host "Телефон учётки Dikidi"
         $dikidiPassword = Read-Host "Пароль учётки Dikidi" -AsSecureString

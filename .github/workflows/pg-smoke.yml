@@ -1,0 +1,67 @@
+# Дымовая проверка на настоящем PostgreSQL: сервер и сайт применяют миграции на пустой базе и отвечают.
+# Запускается на push в feature/postgres* и вручную.
+name: PostgreSQL — дымовая проверка
+
+on:
+  push:
+    branches: ["feature/postgres*"]
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: clinichub
+          POSTGRES_PASSWORD: smoke
+          POSTGRES_DB: clinichub
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U clinichub" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      ConnectionStrings__ClinicHub: Host=localhost;Port=5432;Database=clinichub;Username=clinichub;Password=smoke
+      Jwt__Secret: smoke-secret-smoke-secret-smoke-secret-smoke-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Сборка
+        run: |
+          dotnet build ClinicHub.Api/ClinicHub.Api.csproj
+          dotnet build ClinicHub.Web/ClinicHub.Web.csproj
+      - name: Сервер на пустой базе
+        run: |
+          dotnet run --no-build --project ClinicHub.Api --urls http://localhost:5112 > api.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:5112/api/health > health.json 2>/dev/null; then cat health.json; echo; break; fi
+            sleep 2
+          done
+          cat health.json || { echo "Сервер не ответил"; tail -80 api.log; exit 1; }
+          sleep 5
+          grep -iE "fail|exception" api.log | head -40 || true
+      - name: Сайт на той же базе
+        run: |
+          dotnet run --no-build --project ClinicHub.Web --urls http://localhost:5242 > web.log 2>&1 &
+          for i in $(seq 1 60); do
+            code=$(curl -s -o page.html -w "%{http_code}" http://localhost:5242/ || true)
+            if [ "$code" = "200" ]; then echo "Сайт: 200"; break; fi
+            sleep 2
+          done
+          [ "$code" = "200" ] || { echo "Сайт ответил $code"; tail -80 web.log; exit 1; }
+          grep -iE "fail|exception" web.log | head -40 || true
+      - name: Таблицы в базе
+        run: |
+          PGPASSWORD=smoke psql -h localhost -U clinichub -d clinichub -c "select table_schema, count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema') group by 1 order by 1"
+      - name: Журналы
+        if: always()
+        run: |
+          echo "=== api ==="; tail -60 api.log || true
+          echo "=== web ==="; tail -60 web.log || true

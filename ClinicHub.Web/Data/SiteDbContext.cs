@@ -29,7 +29,7 @@ public sealed class SiteDbContext(DbContextOptions<SiteDbContext> options) : DbC
 
     /// <summary>Общие параметры подключения: и для сайта, и для dotnet ef.</summary>
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
-        options.UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", Schema));
+        options.UseNpgsql(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", Schema));
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -180,7 +180,7 @@ public sealed class SiteDbContextDesignFactory : IDesignTimeDbContextFactory<Sit
     public SiteDbContext CreateDbContext(string[] args)
     {
         var options = new DbContextOptionsBuilder<SiteDbContext>();
-        SiteDbContext.Configure(options, "Server=.;Database=ClinicHub;Trusted_Connection=True;TrustServerCertificate=True");
+        SiteDbContext.Configure(options, "Host=localhost;Database=clinichub;Username=clinichub");
         return new SiteDbContext(options.Options);
     }
 }

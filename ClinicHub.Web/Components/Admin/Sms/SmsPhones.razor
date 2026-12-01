@@ -4,6 +4,7 @@
 @layout AdminLayout
 @using ClinicHub.Core.Dtos
 @inject MailingApi Api
+@inject MailingApiOptions ApiOptions
 
 <PageTitle>Телефоны — SMS</PageTitle>
 
@@ -18,11 +19,28 @@
         <div class="card card--soft stack-sm">
             <h2 class="h3">Как добавить телефон</h2>
             <ol style="margin: 0; padding-left: 20px; line-height: 1.8">
-                <li>Установите на Android-телефон приложение «ClinicHub SMS» (файл APK — у администратора).</li>
-                <li>Подключите телефон к Wi-Fi клиники, откройте приложение и разрешите отправку SMS.</li>
-                <li>В приложении введите адрес сервера клиники и нажмите «Подключить».</li>
-                <li>Телефон и его SIM-карты появятся здесь сами в течение минуты. Затем впишите баланс SIM.</li>
+                <li>Установите на Android-телефон приложение «ClinicHub SMS» (SmsAgent, файл APK).</li>
+                <li>Подключите телефон к той же сети Wi-Fi, что и этот компьютер (не к гостевой).</li>
+                <li>Откройте приложение и нажмите «Подключиться» — оно само найдёт этот компьютер в сети.</li>
+                <li>Если не нашло: «Дополнительно ▾» → впишите адрес
+                    @if (addresses.Count == 0)
+                    {
+                        <code>http://&lt;IP этого компьютера&gt;:@apiPort</code>
+                    }
+                    else
+                    {
+                        @for (var i = 0; i < addresses.Count; i++)
+                        {
+                            <code>http://@addresses[i]:@apiPort</code>@(i < addresses.Count - 1 ? " или " : "")
+                        }
+                    }
+                    → «Подключиться по этому адресу».</li>
+                <li>Телефон и его SIM-карты появятся здесь в течение минуты. Затем впишите баланс SIM.</li>
             </ol>
+            <p class="muted small" style="margin: 0">
+                Не подключается — проверьте на телефоне в браузере <code>http://@(addresses.FirstOrDefault() ?? "IP")<text>:</text>@apiPort/api/health</code>.
+                Не открывается: сеть этого компьютера должна быть «Частной» (не «Общедоступной»), а VPN на нём не должен забирать локальную сеть.
+            </p>
             <p class="muted small" style="margin: 0">Телефон должен быть на зарядке и не уходить в режим экономии — иначе SMS будут ждать в очереди.</p>
         </div>
     }
@@ -100,7 +118,33 @@
     private int balance;
     private string? error, message;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    private List<string> addresses = new();
+    private int apiPort = 5112;
+
+    protected override Task OnInitializedAsync()
+    {
+        // Сайт стоит на том же компьютере, что и сервер: показываем его адреса в локальной сети для ручного ввода в телефоне.
+        if (Uri.TryCreate(ApiOptions.BaseUrl, UriKind.Absolute, out var api))
+            apiPort = api.Port;
+        try
+        {
+            addresses = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
+                            && n.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Ethernet
+                                or System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211
+                            && !n.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
+                            && !n.Description.Contains("VPN", StringComparison.OrdinalIgnoreCase)
+                            && !n.Description.Contains("TAP", StringComparison.OrdinalIgnoreCase)
+                            && !n.Description.Contains("WireGuard", StringComparison.OrdinalIgnoreCase))
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                .Select(a => a.Address)
+                .Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !System.Net.IPAddress.IsLoopback(a)
+                            && !a.ToString().StartsWith("169.254."))
+                .Select(a => a.ToString()).Distinct().ToList();
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException) { }
+        return LoadAsync();
+    }
 
     private async Task LoadAsync()
     {

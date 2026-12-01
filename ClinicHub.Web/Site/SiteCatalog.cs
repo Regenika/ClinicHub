@@ -81,7 +81,7 @@ public sealed class DbSiteCatalog(IDbContextFactory<SiteDbContext> dbFactory, Db
                 .ToList();
             _snapshot = new Snapshot(services, doctors, clock.GetUtcNow());
         }
-        catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
+        catch (Exception ex) when (ex is Npgsql.NpgsqlException or InvalidOperationException)
         {
             // База на время недоступна — показываем то, что уже загружено, и пробуем снова через 30 секунд.
             logger.LogWarning(ex, "Не удалось обновить каталог из БД, показываем загруженный ранее");

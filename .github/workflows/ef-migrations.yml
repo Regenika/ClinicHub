@@ -1,0 +1,57 @@
+# Создание миграций EF Core без локального SDK (облачная сессия Claude, у которой нет доступа к nuget.org).
+# Запуск: push в ветку tools/ef-migrations-<что угодно>. Результат — артефакт «migrations» с папками миграций
+# сервера и сайта и коммит с ними в ту же ветку (push от GITHUB_TOKEN новые запуски не вызывает);
+# коммит потом переносят в свою ветку (cherry-pick). Имена миграций — из переменных ниже.
+name: Миграции EF
+
+on:
+  push:
+    branches: ["tools/ef-migrations*"]
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  API_MIGRATION: InitialCreate
+  SITE_MIGRATION: InitialSite
+
+jobs:
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: dotnet-ef
+        run: dotnet tool install --global dotnet-ef --version "10.0.*"
+      - name: Сборка
+        run: |
+          dotnet build ClinicHub.Api/ClinicHub.Api.csproj
+          dotnet build ClinicHub.Web/ClinicHub.Web.csproj
+      - name: Миграция сервера
+        run: dotnet ef migrations add "$API_MIGRATION" -p ClinicHub.Api -s ClinicHub.Api -c ClinicHubDbContext -o Migrations --no-build
+      - name: Миграция сайта
+        run: dotnet ef migrations add "$SITE_MIGRATION" -p ClinicHub.Web -s ClinicHub.Web -c SiteDbContext -o Data/Migrations --no-build
+      - name: SQL для проверки глазами
+        run: |
+          mkdir -p out
+          dotnet ef migrations script -p ClinicHub.Api -s ClinicHub.Api -c ClinicHubDbContext -o out/api.sql
+          dotnet ef migrations script -p ClinicHub.Web -s ClinicHub.Web -c SiteDbContext -o out/site.sql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: migrations
+          path: |
+            ClinicHub.Api/Migrations/
+            ClinicHub.Web/Data/Migrations/
+            out/
+      - name: Коммит миграций в эту ветку
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ClinicHub.Api/Migrations ClinicHub.Web/Data/Migrations
+          git commit -m "Миграции PostgreSQL: $API_MIGRATION (сервер) и $SITE_MIGRATION (сайт), созданы dotnet ef в CI"
+          git push origin HEAD:${{ github.ref_name }}
