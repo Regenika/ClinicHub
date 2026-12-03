@@ -13,6 +13,7 @@
         <h1 class="h2">Пациенты</h1>
         <div class="m-actions">
             <button type="button" class="btn btn--primary" @onclick="() => history = !history">Подтянуть из Dikidi</button>
+            <button type="button" class="btn btn--outline" @onclick="() => cards = !cards">Таблица карточек</button>
             <button type="button" class="btn btn--outline" @onclick="() => importing = !importing">Загрузить файл</button>
             <button type="button" class="btn btn--outline" @onclick="StartNew">Добавить пациента</button>
         </div>
@@ -21,6 +22,10 @@
     @if (history)
     {
         <DikidiHistory OnClose="() => history = false" OnImported="ReloadAsync" />
+    }
+    @if (cards)
+    {
+        <CardsTable OnClose="() => cards = false" OnImported="ReloadAsync" />
     }
     @if (importing)
     {
@@ -158,7 +163,7 @@
     private string? markRef, error, message;
     private bool loading = true, busy;
     private CancellationTokenSource? cts;
-    private bool importing, history;
+    private bool importing, history, cards;
     private const int Page = 100, MaxShown = 2000;
     private int shown = Page, total = -1;
 
@@ -179,6 +184,7 @@
         "Bot" => "бот",
         "Sms" or "Stop" or "SmsStop" => "ответ по SMS",
         "Dikidi" => "Dikidi",
+        "Cards" => "таблица карточек",
         "Import" => "импорт",
         _ => s,
     };

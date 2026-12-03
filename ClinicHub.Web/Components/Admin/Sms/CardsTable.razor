@@ -1,0 +1,112 @@
+@inject MailingApi Api
+
+@* Таблица карточек (ADR-0016): Excel-файл на этом компьютере, который собирается из фотографий бумажных карт.
+   Сервер сам перечитывает его после каждого изменения; здесь — путь к файлу, состояние и «загрузить сейчас». *@
+
+<div class="card card--soft stack">
+    <div class="admin-head">
+        <h2 class="h3">Таблица карточек</h2>
+        <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => OnClose.InvokeAsync()">Закрыть</button>
+    </div>
+    <p class="muted small" style="margin: 0">
+        Файл Excel с листом «Пациенты», который собирается из фото бумажных карт на этом компьютере. Сервер проверяет его каждые 5 минут
+        и после изменения сам обновляет пациентов, дату последнего визита и категории услуг.
+        «ДА» в столбце «МОЖНО ЛИ РАССЫЛКУ» даёт согласие на рекламу по SMS, «НЕТ — отказ» записывается как отказ.
+        Кто уже отказался (ответил «НЕТ» или отмечен вручную), снова подписан не будет. Аллергии, жалобы и рекомендации врачей не загружаются.
+    </p>
+
+    <div class="field">
+        <label for="c-path">Полный путь к файлу на этом компьютере</label>
+        <input id="c-path" type="text" placeholder="C:\Карты\Таблица пациентов.xlsx" @bind="path" disabled="@busy" />
+    </div>
+    <div class="m-actions">
+        <button type="button" class="btn btn--primary" disabled="@busy" @onclick="SaveAsync">Сохранить путь и загрузить</button>
+        @if (status?.Path is not null)
+        {
+            <button type="button" class="btn btn--outline" disabled="@busy" @onclick="SyncAsync">Загрузить сейчас</button>
+        }
+        @if (busy)
+        {
+            <span class="muted small">Читаю таблицу…</span>
+        }
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="form-errors" role="alert">@error</div>
+    }
+    else if (status is { Path: not null, FileExists: false })
+    {
+        <div class="form-errors" role="alert">Файл по этому пути не найден. Проверьте путь; папка должна быть доступна службе «ClinicHub API».</div>
+    }
+    else if (status?.LastError is not null)
+    {
+        <div class="form-errors" role="alert">@status.LastError</div>
+    }
+
+    @if (status?.LastResult is { } r)
+    {
+        <div class="muted small">Загружено @MailingText.When(status.LastSuccessAt); файл изменён @MailingText.When(status.FileChangedAt).</div>
+        <div class="m-grid">
+            <div class="m-stat m-stat--accent"><div class="muted small">Строк в таблице</div><div class="m-stat__value">@r.Rows</div><div class="muted small">новых пациентов: @r.Created</div></div>
+            <div class="m-stat"><div class="muted small">Согласий добавлено</div><div class="m-stat__value">@r.ConsentsAdded</div><div class="muted small">уже было решение: @r.ConsentsKept</div></div>
+            <div class="m-stat"><div class="muted small">Отказов записано</div><div class="m-stat__value">@r.RefusalsAdded</div></div>
+            <div class="m-stat"><div class="muted small">Пропущено строк</div><div class="m-stat__value">@(r.BadPhone + r.Duplicates)</div><div class="muted small">без мобильного: @r.BadPhone, повтор номера: @r.Duplicates</div></div>
+        </div>
+    }
+    else if (status?.Path is not null && error is null && status.LastError is null && status.FileExists)
+    {
+        <div class="muted small">Таблица ещё не загружалась после запуска сервера — нажмите «Загрузить сейчас» или подождите несколько минут.</div>
+    }
+</div>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnImported { get; set; }
+
+    private CardsStatusDto? status;
+    private string path = "";
+    private bool busy;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            status = await Api.CardsStatusAsync();
+            path = status.Path ?? "";
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+    }
+
+    private async Task SaveAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            await Api.SetCardsPathAsync(path);
+            status = await Api.CardsStatusAsync();
+            if (status.Path is not null && status.FileExists)
+                await Api.CardsSyncAsync();
+            status = await Api.CardsStatusAsync();
+            await OnImported.InvokeAsync();
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task SyncAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            await Api.CardsSyncAsync();
+            status = await Api.CardsStatusAsync();
+            await OnImported.InvokeAsync();
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}
