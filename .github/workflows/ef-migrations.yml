@@ -15,8 +15,8 @@ permissions:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
-  API_MIGRATION: PatientCategories
-  SITE_MIGRATION: ""
+  API_MIGRATION: ""
+  SITE_MIGRATION: CatalogServiceSection
 
 jobs:
   migrations:
