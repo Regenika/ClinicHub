@@ -313,7 +313,9 @@ public class SmsWorkerService : Service
 
         var now = DateTime.UtcNow;
         var last = AgentSettings.LastBalanceCheckUtc;
-        var afterSend = _lastSendUtc is { } sent && sent > last && now - sent >= BalanceCheckAfterSend;
+        // После отправок — не чаще раза в час: одиночные сообщения в течение дня не должны засыпать телефон ответами оператора.
+        var afterSend = _lastSendUtc is { } sent && sent > last && now - sent >= BalanceCheckAfterSend
+                        && now - last >= TimeSpan.FromHours(1);
         if (!afterSend && now - last < BalanceCheckEvery)
             return;
 
