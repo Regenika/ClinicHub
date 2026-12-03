@@ -1,7 +1,8 @@
 # Создание миграций EF Core без локального SDK (облачная сессия Claude, у которой нет доступа к nuget.org).
 # Запуск: push в ветку tools/ef-migrations-<что угодно>. Результат — артефакт «migrations» с папками миграций
 # сервера и сайта и коммит с ними в ту же ветку (push от GITHUB_TOKEN новые запуски не вызывает);
-# коммит потом переносят в свою ветку (cherry-pick). Имена миграций — из переменных ниже.
+# коммит потом переносят в свою ветку (cherry-pick). Имена миграций — из переменных ниже;
+# пустое имя — миграцию этого проекта не создавать (схема не менялась).
 name: Миграции EF
 
 on:
@@ -14,8 +15,8 @@ permissions:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
-  API_MIGRATION: InitialCreate
-  SITE_MIGRATION: InitialSite
+  API_MIGRATION: PatientCategories
+  SITE_MIGRATION: ""
 
 jobs:
   migrations:
@@ -33,8 +34,10 @@ jobs:
           dotnet build ClinicHub.Api/ClinicHub.Api.csproj
           dotnet build ClinicHub.Web/ClinicHub.Web.csproj
       - name: Миграция сервера
+        if: env.API_MIGRATION != ''
         run: dotnet ef migrations add "$API_MIGRATION" -p ClinicHub.Api -s ClinicHub.Api -c ClinicHubDbContext -o Migrations --no-build
       - name: Миграция сайта
+        if: env.SITE_MIGRATION != ''
         run: dotnet ef migrations add "$SITE_MIGRATION" -p ClinicHub.Web -s ClinicHub.Web -c SiteDbContext -o Data/Migrations --no-build
       - name: SQL для проверки глазами
         run: |
@@ -53,5 +56,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add ClinicHub.Api/Migrations ClinicHub.Web/Data/Migrations
-          git commit -m "Миграции PostgreSQL: $API_MIGRATION (сервер) и $SITE_MIGRATION (сайт), созданы dotnet ef в CI"
+          git commit -m "Миграции PostgreSQL: сервер «${API_MIGRATION:-без изменений}», сайт «${SITE_MIGRATION:-без изменений}» — созданы dotnet ef в CI"
           git push origin HEAD:${{ github.ref_name }}

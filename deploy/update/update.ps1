@@ -26,6 +26,20 @@ if (-not (Get-Service -Name "ClinicHub API" -ErrorAction SilentlyContinue)) {
     return
 }
 
+# Копия базы перед обновлением: новая версия может менять схему (миграции применяются при запуске сервера).
+# Скрипт копии создаёт install-clinic.cmd; на старой установке (SQL Server) его нет — тогда шаг пропускается.
+$backupScript = "C:\ClinicHub\db\backup.ps1"
+if (Test-Path $backupScript) {
+    Write-Host ""
+    Write-Host "Копия базы перед обновлением…" -ForegroundColor Cyan
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $backupScript
+    if ($LASTEXITCODE -ne 0) {
+        Done "Не удалось сделать копию базы (pg_dump, код $LASTEXITCODE). Обновление не начато, всё работает как раньше. Проверьте, что служба PostgreSQL запущена, и запустите update.cmd ещё раз." Red
+        return
+    }
+    Write-Host "Копия сохранена в C:\ClinicHub\Backups."
+}
+
 foreach ($part in @(@{ Dir = "api"; Name = "Сервер" }, @{ Dir = "web"; Name = "Сайт" })) {
     Write-Host ""
     Write-Host "── $($part.Name) ──" -ForegroundColor Cyan

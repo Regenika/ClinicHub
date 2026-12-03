@@ -119,6 +119,23 @@
                             </select>
                         </div>
                     }
+                    @if (audience == "category")
+                    {
+                        <div class="field" style="max-width: 420px">
+                            <label for="w-cat">Категория услуг</label>
+                            <select id="w-cat" value="@category" @onchange="PickCategoryAsync">
+                                <option value="">— выберите —</option>
+                                @foreach (var c in categories)
+                                {
+                                    <option value="@c.Category">@c.Category (@c.Patients)</option>
+                                }
+                            </select>
+                            @if (categories.Count == 0)
+                            {
+                                <p class="muted small">Категорий пока нет: подключите таблицу карточек в разделе «Пациенты».</p>
+                            }
+                        </div>
+                    }
                     @if (audience == "birthday")
                     {
                         <div class="field" style="max-width: 260px">
@@ -250,6 +267,7 @@
         new("recent", "Были недавно", "Визит за последние месяцы (по Dikidi)"),
         new("lost", "Давно не были", "Последний визит раньше, и нет новой записи"),
         new("service", "Делали услугу", "Выбрать услугу из каталога"),
+        new("category", "По категории услуг", "Из таблицы карточек: эпиляция, пилинг…"),
         new("birthday", "День рождения в месяце", "Нужна дата рождения в карточке"),
     ];
 
@@ -263,6 +281,8 @@
     private List<int> ids = new();
     private List<MessageTemplateDto> templates = new();
     private List<CatalogServiceRef> services = new();
+    private List<CardsCategoryDto> categories = new();
+    private string category = "";
     private RequestEstimateDto? estimate;
     private string? error, notice;
 
@@ -284,6 +304,7 @@
         {
             templates = (await Api.TemplatesAsync()).Where(t => t.IsActive).OrderBy(t => t.Name).ToList();
             try { services = await Api.ServicesAsync(); } catch (MailingApiException) { services = new(); }
+            try { categories = await Api.CardsCategoriesAsync(); } catch (MailingApiException) { categories = new(); }
             await PickAudienceAsync("all");
             foreach (var k in new[] { "recent", "lost" })
                 counts[k] = (await Api.AudienceAsync(k, months)).Count;
@@ -317,6 +338,8 @@
             {
                 "service" when serviceId.Length == 0 => null,
                 "service" => await Api.AudienceAsync("service", serviceId: serviceId),
+                "category" when category.Length == 0 => null,
+                "category" => await Api.AudienceAsync("category", category: category),
                 "birthday" => await Api.AudienceAsync("birthday", month: month),
                 "recent" or "lost" => await Api.AudienceAsync(key, months),
                 _ => await Api.AudienceAsync("all"),
@@ -329,6 +352,7 @@
     }
 
     private async Task PickServiceAsync(ChangeEventArgs e) { serviceId = e.Value?.ToString() ?? ""; await PickAudienceAsync("service"); }
+    private async Task PickCategoryAsync(ChangeEventArgs e) { category = e.Value?.ToString() ?? ""; await PickAudienceAsync("category"); }
     private async Task PickMonthAsync(ChangeEventArgs e) { month = int.TryParse(e.Value?.ToString(), out var m) ? m : month; await PickAudienceAsync("birthday"); }
     private async Task PickMonthsAsync(ChangeEventArgs e) { months = Math.Clamp(int.TryParse(e.Value?.ToString(), out var m) ? m : months, 1, 60); await PickAudienceAsync(audience); }
 

@@ -56,10 +56,10 @@ public sealed class MailingApi(HttpClient http, MailingApiOptions options, Authe
     public Task<PatientDto> PatientAsync(int id) => GetAsync<PatientDto>($"api/patients/{id}");
     public Task<PatientDto> CreatePatientAsync(PatientInputDto dto) => PostAsync<PatientDto>("api/patients", dto);
     public Task<PatientImportResultDto> ImportPatientsAsync(PatientImportRequestDto dto) => PostAsync<PatientImportResultDto>("api/patients/import", dto);
-    public Task<AudienceDto> AudienceAsync(string kind, int? months = null, string? serviceId = null, int? month = null) =>
+    public Task<AudienceDto> AudienceAsync(string kind, int? months = null, string? serviceId = null, int? month = null, string? category = null) =>
         GetAsync<AudienceDto>($"api/patients/audience?kind={kind}"
             + (months is int m ? $"&months={m}" : "") + (serviceId is null ? "" : "&serviceId=" + Uri.EscapeDataString(serviceId))
-            + (month is int mo ? $"&month={mo}" : ""));
+            + (month is int mo ? $"&month={mo}" : "") + (category is null ? "" : "&category=" + Uri.EscapeDataString(category)));
     public Task<PatientConsentsDto> ConsentsAsync(int patientId) => GetAsync<PatientConsentsDto>($"api/patients/{patientId}/consents");
     public Task AddConsentAsync(int patientId, ConsentInputDto dto) => PostAsync<JsonElement>($"api/patients/{patientId}/consents", dto);
 
@@ -82,6 +82,13 @@ public sealed class MailingApi(HttpClient http, MailingApiOptions options, Authe
     public Task UpdateAutoRuleAsync(int id, AutoRuleInputDto dto) => SendAsync<JsonElement>(HttpMethod.Put, $"api/auto-rules/{id}", dto);
     public Task<DikidiHistoryDto> DikidiHistoryAsync(DateOnly from, DateOnly to) =>
         PostAsync<DikidiHistoryDto>($"api/integrations/dikidi/history?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}", null);
+
+    // ── таблица карточек (ADR-0016) ───────────────────────────────────────────
+    public Task<CardsStatusDto> CardsStatusAsync() => GetAsync<CardsStatusDto>("api/integrations/cards/status");
+    public Task SetCardsPathAsync(string? path) => SendAsync<JsonElement>(HttpMethod.Put, "api/integrations/cards/path", new { path });
+    public Task<CardsResultDto?> CardsSyncAsync() => PostAsync<CardsResultDto?>("api/integrations/cards/sync", null);
+    public Task<List<CardsCategoryDto>> CardsCategoriesAsync() => GetAsync<List<CardsCategoryDto>>("api/integrations/cards/categories");
+
     public Task<List<CatalogServiceRef>> ServicesAsync() => GetAsync<List<CatalogServiceRef>>("api/catalog/admin/services");
 
     // ── транспорт ─────────────────────────────────────────────────────────────
@@ -186,4 +193,10 @@ public sealed record ConsentInputDto(string Purpose, string Channel, bool Grante
     string? EvidenceRef = null, string? Comment = null, DateTime? At = null);
 
 /// <summary>Итог загрузки клиентов из прошлых записей журнала Dikidi (сервер: DikidiHistoryResult).</summary>
+public sealed record CardsResultDto(
+    int Rows, int Created, int Updated, int BadPhone, int Duplicates, int ConsentsAdded, int ConsentsKept, int RefusalsAdded, int Categories);
+public sealed record CardsStatusDto(
+    string? Path, bool FileExists, string FileState, string? GrantCommand, DateTime? FileChangedAt, DateTime? LastSuccessAt,
+    DateTime? LastErrorAt, string? LastError, CardsResultDto? LastResult);
+public sealed record CardsCategoryDto(string Category, int Patients);
 public sealed record DikidiHistoryDto(int Records, int PatientsCreated, int LastVisitUpdated, int SkippedNoPhone);

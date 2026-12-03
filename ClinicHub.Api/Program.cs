@@ -5,6 +5,7 @@ using ClinicHub.Api.Data;
 using ClinicHub.Api.Endpoints;
 using ClinicHub.Api.Modules.Catalog;
 using ClinicHub.Api.Modules.Consents;
+using ClinicHub.Api.Modules.Integrations.Cards;
 using ClinicHub.Api.Modules.Integrations.Dikidi;
 using ClinicHub.Api.Modules.Messaging.Scenarios;
 using ClinicHub.Api.Modules.Visits;
@@ -109,6 +110,10 @@ builder.Services.AddSingleton(new DikidiSyncState { Configured = dikidi.IsConfig
 builder.Services.AddSingleton<IDikidiClient, DikidiWebClient>();
 builder.Services.AddScoped<DikidiSync>();
 builder.Services.AddHostedService<DikidiWorker>();
+// Таблица карточек (ADR-0016): Excel-файл на этом компьютере, путь задаётся в панели. Без пути ничего не делает.
+builder.Services.AddSingleton<CardsSyncState>();
+builder.Services.AddScoped<CardsRunner>();
+builder.Services.AddHostedService<CardsWorker>();
 builder.Services.AddHostedService<SchedulerWorker>();
 builder.Services.AddHostedService<AutoRuleWorker>();
 builder.Services.AddHostedService<LanDiscoveryService>();
@@ -214,6 +219,7 @@ app.MapCatalogEndpoints();
 app.MapVisitEndpoints();
 app.MapConsentEndpoints();
 app.MapDikidiEndpoints();
+app.MapCardsEndpoints();
 app.MapScenarioEndpoints();
 
 // Отладка: только с самого компьютера, где запущен сервер (в журнале есть номера и тексты SMS).

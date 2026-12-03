@@ -295,6 +295,32 @@ namespace ClinicHub.Api.Migrations
                     b.ToTable("Records", "consents");
                 });
 
+            modelBuilder.Entity("ClinicHub.Api.Modules.Integrations.Cards.PatientCategory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("PatientId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Category");
+
+                    b.HasIndex("PatientId", "Category")
+                        .IsUnique();
+
+                    b.ToTable("PatientCategories", "cards");
+                });
+
             modelBuilder.Entity("ClinicHub.Api.Modules.Messaging.Scenarios.CareScenario", b =>
                 {
                     b.Property<int>("Id")
@@ -1242,6 +1268,17 @@ namespace ClinicHub.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("By");
+
+                    b.Navigation("Patient");
+                });
+
+            modelBuilder.Entity("ClinicHub.Api.Modules.Integrations.Cards.PatientCategory", b =>
+                {
+                    b.HasOne("ClinicHub.Core.Entities.Patient", "Patient")
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("Patient");
                 });

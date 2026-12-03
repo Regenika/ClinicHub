@@ -12,6 +12,8 @@ public enum PatientSource
     /// <summary>Онлайн-запись на сайте.</summary>
     Site,
     Mis,
+    /// <summary>Таблица карточек — оцифровка бумажных карт (ADR-0016).</summary>
+    Cards,
 }
 
 public class Patient
