@@ -286,8 +286,11 @@ public class SmsWorkerService : Service
         }
     }
 
-    /// <summary>Остаток у оператора сверяем не реже этого, даже если рассылок не было (пакет обновляется раз в месяц).</summary>
-    private static readonly TimeSpan BalanceCheckEvery = TimeSpan.FromHours(6);
+    /// <summary>
+    /// Остаток у оператора сверяем раз в сутки, даже если рассылок не было (пакет обновляется раз в месяц).
+    /// Чаще нельзя: на каждый запрос Билайн присылает на телефон SMS, а телефон может быть личным.
+    /// </summary>
+    private static readonly TimeSpan BalanceCheckEvery = TimeSpan.FromHours(24);
 
     /// <summary>После рассылки ждём тишины — оператор не сразу учитывает отправленные SMS.</summary>
     private static readonly TimeSpan BalanceCheckAfterSend = TimeSpan.FromMinutes(5);
@@ -296,12 +299,16 @@ public class SmsWorkerService : Service
     private readonly HashSet<int> _usedSubscriptions = new();
 
     /// <summary>
-    /// Спрашивает у оператора остаток пакета SMS: раз в несколько часов и через несколько минут после рассылки.
+    /// Спрашивает у оператора остаток пакета SMS: раз в сутки и через несколько минут после рассылки, только с 9 до 20.
     /// Запрос идёт по SIM по умолчанию и по тем линиям, с которых сервер просил отправлять.
     /// </summary>
     private void RequestBalanceIfDue()
     {
         if (!UssdBalance.HasCallPermission(this))
+            return;
+
+        // Только днём (по часам телефона): ответ оператора приходит SMS со звуком — ночью владельца не будим.
+        if (DateTime.Now.Hour is < 9 or >= 20)
             return;
 
         var now = DateTime.UtcNow;
