@@ -16,7 +16,7 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   API_MIGRATION: ""
-  SITE_MIGRATION: CatalogServiceSection
+  SITE_MIGRATION: ""
 
 jobs:
   migrations:
