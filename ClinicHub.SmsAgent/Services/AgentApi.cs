@@ -179,6 +179,32 @@ public sealed class AgentApi : IDisposable
         }
     }
 
+    /// <summary>Передаёт серверу входящее SMS с кодовым словом отказа. Http: код ответа (0 — сервер не ответил).</summary>
+    public async Task<(bool Accepted, string Outcome, int Http)> PostIncomingAsync(
+        string phoneNumber, string from, string text, DateTime receivedAt, CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await PostJson(
+                $"/api/agent/{Uri.EscapeDataString(phoneNumber)}/incoming", new { from, text, receivedAt }, ct);
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+                return (false, "", (int)resp.StatusCode);
+
+            using var doc = JsonDocument.Parse(body);
+            var outcome = doc.RootElement.TryGetProperty("outcome", out var oEl) ? oEl.GetString() ?? "" : "";
+            return (true, outcome, (int)resp.StatusCode);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return (false, "", 0);
+        }
+    }
+
     private async Task<HttpResponseMessage> PostJson(
         string path, object body, CancellationToken ct)
     {

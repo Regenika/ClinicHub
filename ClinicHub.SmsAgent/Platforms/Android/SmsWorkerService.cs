@@ -129,6 +129,7 @@ public class SmsWorkerService : Service
             AgentLog.Write($"=== Сервис запущен. Android {Build.VERSION.Release} (API {(int)Build.VERSION.SdkInt}), {Build.Manufacturer} {Build.Model}. " +
                            $"Сервер {AgentSettings.BaseUrl}, телефон «{AgentSettings.PhoneNumber}», " +
                            $"разрешение SEND_SMS: {(MainActivity.HasSendSmsPermission(this) ? "есть" : "НЕТ")}, " +
+                           $"разрешение RECEIVE_SMS (отказы от рассылки): {(MainActivity.HasReceiveSmsPermission(this) ? "есть" : "НЕТ")}, " +
                            $"без ограничений батареи: {(pm?.IsIgnoringBatteryOptimizations(PackageName) == true ? "да" : "нет")} ===");
         }
         catch (Exception ex)
@@ -174,6 +175,9 @@ public class SmsWorkerService : Service
 
                     if (!ct.IsCancellationRequested)
                         await PollTasksAsync(api, ct);
+
+                    if (!ct.IsCancellationRequested)
+                        await FlushIncomingAsync(api, ct);
 
                     await AgentLog.FlushAsync(api, ct);
 
@@ -237,6 +241,42 @@ public class SmsWorkerService : Service
         AgentSettings.PhoneNumber = id;
         AgentSettings.AgentToken = token;
         LogStatus($"Подключено заново как «{id}».");
+    }
+
+    /// <summary>
+    /// Передаёт серверу накопленные отказы от рассылки (входящие SMS с кодовым словом). Сообщение уходит из
+    /// очереди, только когда сервер его принял; при сбое связи остаётся до следующего цикла.
+    /// </summary>
+    private async Task FlushIncomingAsync(AgentApi api, CancellationToken ct)
+    {
+        foreach (var sms in IncomingOutbox.Snapshot())
+        {
+            ct.ThrowIfCancellationRequested();
+            var (accepted, outcome, http) = await api.PostIncomingAsync(
+                AgentSettings.PhoneNumber, sms.From, sms.Text, sms.ReceivedAt, ct);
+            if (accepted)
+            {
+                IncomingOutbox.Remove(sms);
+                LogStatus(outcome switch
+                {
+                    "Revoked" => "Отказ от рассылки передан серверу: согласие отозвано.",
+                    "AlreadyRevoked" => "Отказ от рассылки передан серверу: согласие уже было отозвано.",
+                    "UnknownSender" => "Отказ от рассылки передан серверу: такого номера нет среди пациентов.",
+                    _ => "Входящее SMS передано серверу.",
+                });
+            }
+            else if (http == 404)
+            {
+                // Сервер старой версии: отказы пока принимать не умеет. Ждём обновления, очередь не теряем.
+                LogVerbose("Сервер не принимает отказы от рассылки (нужна новая версия сервера) — повторю позже.");
+                return;
+            }
+            else
+            {
+                LogVerbose($"Не удалось передать отказ от рассылки (код {http}) — повторю позже.");
+                return;
+            }
+        }
     }
 
     /// <summary>Задержка перед следующей попыткой растёт с числом подряд идущих ошибок,

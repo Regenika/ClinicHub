@@ -31,6 +31,10 @@ public class MainActivity : MauiAppCompatActivity
     public static bool HasSendSmsPermission(Context context)
         => ContextCompat.CheckSelfPermission(context, Android.Manifest.Permission.SendSms) == Permission.Granted;
 
+    /// <summary>Разрешение читать входящие SMS — нужно, чтобы ловить ответы «НЕТ» (отказ от рассылки).</summary>
+    public static bool HasReceiveSmsPermission(Context context)
+        => ContextCompat.CheckSelfPermission(context, Android.Manifest.Permission.ReceiveSms) == Permission.Granted;
+
     /// <summary>Запрашивает недостающие разрешения и стартует сервис. true — уже стартовал.</summary>
     public static bool EnsurePermissionsAndStart()
     {
@@ -38,7 +42,7 @@ public class MainActivity : MauiAppCompatActivity
         if (activity is null)
             return false;
 
-        var need = new List<string> { Android.Manifest.Permission.SendSms };
+        var need = new List<string> { Android.Manifest.Permission.SendSms, Android.Manifest.Permission.ReceiveSms };
         if (Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu)
             need.Add(Android.Manifest.Permission.PostNotifications);
 
@@ -107,8 +111,9 @@ public class MainActivity : MauiAppCompatActivity
 
         if (requestCode == RequestSmsCode)
         {
-            var ok = grantResults.Length > 0 && grantResults.All(g => g == Permission.Granted);
-            if (ok)
+            // Для работы обязательно только SEND_SMS. Без RECEIVE_SMS рассылка идёт, но отказы «НЕТ» не ловятся;
+            // без уведомлений — просто нет значка в шторке.
+            if (HasSendSmsPermission(this))
                 StartAgentService();
         }
     }

@@ -25,6 +25,7 @@ public static class AgentEndpoints
 
         secured.MapGet("/{phoneNumber}/tasks", GetTasks);
         secured.MapPost("/{phoneNumber}/tasks/{taskId:long}/result", PostResult);
+        secured.MapPost("/{phoneNumber}/incoming", PostIncoming);
 
         return app;
     }
@@ -341,6 +342,37 @@ public static class AgentEndpoints
             Accepted = true,
             TaskStatus = newStatus.ToString(),
         });
+    }
+
+    /// <summary>
+    /// Входящее SMS с кодовым словом отказа («НЕТ», «СТОП»…). Телефон присылает только такие сообщения;
+    /// сервер проверяет слово ещё раз и дописывает отзыв рекламного согласия в журнал.
+    /// Ответ 200 в любом исходе — телефону незачем повторять.
+    /// </summary>
+    private static async Task<IResult> PostIncoming(
+        AgentIncomingSmsRequest dto,
+        HttpContext http,
+        Data.ClinicHubDbContext db,
+        EventLog events,
+        CancellationToken ct)
+    {
+        var phone = (Phone)http.Items["Phone"]!;
+        var (outcome, patient) = await Modules.Consents.SmsOptOutHandler.ApplyAsync(
+            db, dto.From, dto.Text, dto.ReceivedAt, phone.PhoneNumber, ct);
+
+        var who = patient is null ? "" : $" пациент #{patient.Id}";
+        events.Write("Отказ по SMS", outcome switch
+        {
+            Modules.Consents.SmsOptOutOutcome.Revoked =>
+                $"Телефон «{phone.PhoneNumber}» получил отказ от рассылки:{who} — согласие на рекламу по SMS отозвано.",
+            Modules.Consents.SmsOptOutOutcome.AlreadyRevoked =>
+                $"Телефон «{phone.PhoneNumber}» получил повторный отказ:{who} — согласие уже было отозвано.",
+            Modules.Consents.SmsOptOutOutcome.UnknownSender =>
+                $"Телефон «{phone.PhoneNumber}» получил отказ с номера, которого нет среди пациентов, — ничего не изменено.",
+            _ => $"Телефон «{phone.PhoneNumber}» прислал входящее SMS без кодового слова — пропущено.",
+        });
+
+        return Results.Ok(new { Accepted = true, Outcome = outcome.ToString() });
     }
 
     private static async Task<string> RecomputeRequestStatusAsync(

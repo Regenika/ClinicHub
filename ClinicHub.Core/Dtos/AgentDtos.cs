@@ -67,3 +67,14 @@ public class AgentLogRequest
     public string DeviceName { get; set; } = "";
     public List<string> Lines { get; set; } = new();
 }
+
+/// <summary>Входящее SMS с кодовым словом отказа от рассылки (см. <see cref="ClinicHub.Core.SmsOptOut"/>).</summary>
+public class AgentIncomingSmsRequest
+{
+    /// <summary>Номер отправителя, как его показал телефон.</summary>
+    public string From { get; set; } = "";
+    public string Text { get; set; } = "";
+
+    /// <summary>Когда телефон получил сообщение (UTC).</summary>
+    public DateTime? ReceivedAt { get; set; }
+}
