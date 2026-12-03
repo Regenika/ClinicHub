@@ -78,3 +78,14 @@ public class AgentIncomingSmsRequest
     /// <summary>Когда телефон получил сообщение (UTC).</summary>
     public DateTime? ReceivedAt { get; set; }
 }
+
+/// <summary>Остаток пакета SMS на SIM по данным оператора (телефон сам запрашивает его USSD-командой).</summary>
+public class AgentSimBalanceRequest
+{
+    /// <summary>Линия Android, на которую пришёл ответ оператора; null — телефон не смог определить.</summary>
+    public int? SubscriptionId { get; set; }
+    public int SmsLeft { get; set; }
+
+    /// <summary>До какого числа действует пакет (дата из ответа оператора), если она была в ответе.</summary>
+    public DateOnly? ValidUntil { get; set; }
+}

@@ -32,7 +32,8 @@ public static class PhonesEndpoints
             .OrderBy(p => p.Id)
             .ToListAsync();
 
-        var result = phones.Select(p => ToDto(p, onlineCutoff));
+        var result = phones.Select(p => ToDto(p, onlineCutoff)).ToList();
+        await AddOperatorChecksAsync(db, result);
         return Results.Ok(result);
     }
 
@@ -45,7 +46,9 @@ public static class PhonesEndpoints
         if (phone is null)
             return Results.NotFound();
 
-        return Results.Ok(ToDto(phone, DateTime.UtcNow.AddMinutes(-2)));
+        var dto = ToDto(phone, DateTime.UtcNow.AddMinutes(-2));
+        await AddOperatorChecksAsync(db, [dto]);
+        return Results.Ok(dto);
     }
 
     private static async Task<IResult> Create(
@@ -172,6 +175,20 @@ public static class PhonesEndpoints
             .ToListAsync();
 
         return Results.Ok(logs);
+    }
+
+    /// <summary>Дописывает к SIM время и подпись последней сверки остатка с оператором (из журнала остатка).</summary>
+    private static async Task AddOperatorChecksAsync(Data.ClinicHubDbContext db, IReadOnlyCollection<PhoneDto> phones)
+    {
+        var sims = phones.SelectMany(p => p.SimCards).ToList();
+        var checks = await Services.SimBalanceSync.LastChecksAsync(db, sims.Select(s => s.Id).ToList(), CancellationToken.None);
+        foreach (var sim in sims)
+        {
+            if (!checks.TryGetValue(sim.Id, out var check))
+                continue;
+            sim.OperatorCheckedAt = check.At;
+            sim.OperatorNote = check.Note;
+        }
     }
 
     private static PhoneDto ToDto(Phone p, DateTime onlineCutoff) => new()

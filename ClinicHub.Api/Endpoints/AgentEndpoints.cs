@@ -26,6 +26,7 @@ public static class AgentEndpoints
         secured.MapGet("/{phoneNumber}/tasks", GetTasks);
         secured.MapPost("/{phoneNumber}/tasks/{taskId:long}/result", PostResult);
         secured.MapPost("/{phoneNumber}/incoming", PostIncoming);
+        secured.MapPost("/{phoneNumber}/sim-balance", PostSimBalance);
 
         return app;
     }
@@ -373,6 +374,32 @@ public static class AgentEndpoints
         });
 
         return Results.Ok(new { Accepted = true, Outcome = outcome.ToString() });
+    }
+
+    /// <summary>
+    /// Остаток пакета SMS по данным оператора: телефон сам запрашивает его (USSD) и присылает только число и дату.
+    /// Сервер заменяет остаток SIM и пишет изменение в журнал остатка.
+    /// </summary>
+    private static async Task<IResult> PostSimBalance(
+        AgentSimBalanceRequest dto,
+        HttpContext http,
+        Data.ClinicHubDbContext db,
+        EventLog events,
+        CancellationToken ct)
+    {
+        var phone = (Phone)http.Items["Phone"]!;
+        var (sim, before) = await SimBalanceSync.ApplyAsync(db, phone.Id, dto.SubscriptionId, dto.SmsLeft, dto.ValidUntil, ct);
+        if (sim is null)
+        {
+            events.Write("Остаток SIM", $"Телефон «{phone.PhoneNumber}» сообщил остаток {dto.SmsLeft} SMS " +
+                                        $"(линия {dto.SubscriptionId?.ToString() ?? "не определена"}), но к какой SIM он относится — непонятно. " +
+                                        "Укажите линию SIM в «Телефонах».");
+            return Results.Ok(new { Accepted = false });
+        }
+
+        if (before != dto.SmsLeft)
+            events.Write("Остаток SIM", $"SIM «{sim.Number}» телефона «{phone.PhoneNumber}»: по данным оператора осталось {dto.SmsLeft} SMS (было {before}).");
+        return Results.Ok(new { Accepted = true, Balance = sim.Balance });
     }
 
     private static async Task<string> RecomputeRequestStatusAsync(
