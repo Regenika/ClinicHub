@@ -196,6 +196,7 @@ public sealed record ConsentInputDto(string Purpose, string Channel, bool Grante
 public sealed record CardsResultDto(
     int Rows, int Created, int Updated, int BadPhone, int Duplicates, int ConsentsAdded, int ConsentsKept, int RefusalsAdded, int Categories);
 public sealed record CardsStatusDto(
-    string? Path, bool FileExists, DateTime? FileChangedAt, DateTime? LastSuccessAt, DateTime? LastErrorAt, string? LastError, CardsResultDto? LastResult);
+    string? Path, bool FileExists, string FileState, string? GrantCommand, DateTime? FileChangedAt, DateTime? LastSuccessAt,
+    DateTime? LastErrorAt, string? LastError, CardsResultDto? LastResult);
 public sealed record CardsCategoryDto(string Category, int Patients);
 public sealed record DikidiHistoryDto(int Records, int PatientsCreated, int LastVisitUpdated, int SkippedNoPhone);

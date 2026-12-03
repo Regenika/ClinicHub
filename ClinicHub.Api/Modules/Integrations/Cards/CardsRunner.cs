@@ -39,10 +39,50 @@ public sealed class CardsSyncState
     public void Reset() { lock (_lock) { LoadedStamp = null; LastError = null; LastErrorAt = null; } }
 }
 
+/// <summary>Что с файлом таблицы по сохранённому пути.</summary>
+public enum CardsFileState
+{
+    NotSet,
+    Ok,
+    NotFound,
+    /// <summary>Файл, возможно, есть, но службе сервера (LOCAL SERVICE) запрещено читать папку.</summary>
+    NoAccess,
+}
+
 /// <summary>Читает файл таблицы карточек с диска и переносит его в базу. Путь к файлу хранится в настройках (AppSettings).</summary>
 public sealed class CardsRunner(ClinicHubDbContext db, CardsSyncState state, Services.EventLog events)
 {
     public const string PathKey = "Cards.Path";
+
+    /// <summary>
+    /// Проверка файла без чтения. File.Exists здесь не годится: при запрете доступа к папке он отвечает «нет файла»,
+    /// а служба сервера работает от LOCAL SERVICE и пользовательские папки (Рабочий стол, Документы) по умолчанию не видит.
+    /// </summary>
+    public static (CardsFileState State, DateTime ChangedAt, long Size) Probe(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return (CardsFileState.NotSet, default, 0);
+        try
+        {
+            if (File.GetAttributes(path).HasFlag(FileAttributes.Directory))
+                return (CardsFileState.NotFound, default, 0);
+            var file = new FileInfo(path);
+            return (CardsFileState.Ok, file.LastWriteTimeUtc, file.Length);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return (CardsFileState.NoAccess, default, 0);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException)
+        {
+            return (CardsFileState.NotFound, default, 0);
+        }
+    }
+
+    /// <summary>Команда, которая разрешает службе сервера только чтение папки с таблицей (для подсказки в панели).</summary>
+    public static string GrantCommand(string path) =>
+        // Права в кавычках: без них PowerShell принимает «(OI)» за выражение.
+        $"icacls \"{Path.GetDirectoryName(path)}\" /grant \"*S-1-5-19:(OI)(CI)RX\"";
 
     public async Task<string?> GetPathAsync(CancellationToken ct) =>
         (await db.AppSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == PathKey, ct))?.Value is { Length: > 0 } p ? p : null;
@@ -76,11 +116,14 @@ public sealed class CardsRunner(ClinicHubDbContext db, CardsSyncState state, Ser
         await state.Gate.WaitAsync(ct);
         try
         {
-            var file = new FileInfo(path);
-            if (!file.Exists)
-                throw Fail("Файл таблицы карточек не найден по указанному пути. Проверьте путь и что служба сервера имеет доступ к этой папке.");
+            var (fileState, changedAt, size) = Probe(path);
+            if (fileState == CardsFileState.NoAccess)
+                throw Fail("Службе сервера (учётная запись LOCAL SERVICE) запрещено читать папку с таблицей. " +
+                           "Разрешите ей чтение этой папки — команда в разделе «Пациенты» → «Таблица карточек».");
+            if (fileState != CardsFileState.Ok)
+                throw Fail("Файл таблицы карточек не найден по указанному пути. Проверьте путь и имя файла.");
 
-            var stamp = $"{file.LastWriteTimeUtc.Ticks}:{file.Length}";
+            var stamp = $"{changedAt.Ticks}:{size}";
             if (!force && stamp == state.LoadedStamp)
                 return null;
 
@@ -99,9 +142,14 @@ public sealed class CardsRunner(ClinicHubDbContext db, CardsSyncState state, Ser
             {
                 throw Fail(ex.Message);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (UnauthorizedAccessException)
             {
-                throw Fail("Файл таблицы карточек сейчас не читается (занят другой программой или нет доступа) — попробую при следующей проверке.");
+                throw Fail("Службе сервера (учётная запись LOCAL SERVICE) запрещено читать файл таблицы. " +
+                           "Разрешите ей чтение этой папки — команда в разделе «Пациенты» → «Таблица карточек».");
+            }
+            catch (IOException)
+            {
+                throw Fail("Файл таблицы карточек сейчас занят другой программой — попробую при следующей проверке.");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -110,7 +158,7 @@ public sealed class CardsRunner(ClinicHubDbContext db, CardsSyncState state, Ser
             }
 
             var result = await CardsSync.ApplyAsync(db, rows, ct);
-            state.Succeeded(DateTime.UtcNow, result, stamp, file.LastWriteTimeUtc);
+            state.Succeeded(DateTime.UtcNow, result, stamp, changedAt);
             events.Write("Таблица карточек",
                 $"Загружено строк: {result.Rows}. Новых пациентов {result.Created}, обновлено {result.Updated}, " +
                 $"согласий добавлено {result.ConsentsAdded} (не тронуто {result.ConsentsKept}), отказов {result.RefusalsAdded}, " +

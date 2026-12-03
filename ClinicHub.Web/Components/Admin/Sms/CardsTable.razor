@@ -18,6 +18,7 @@
     <div class="field">
         <label for="c-path">Полный путь к файлу на этом компьютере</label>
         <input id="c-path" type="text" placeholder="C:\Карты\Таблица пациентов.xlsx" @bind="path" disabled="@busy" />
+        <span class="muted small">В Проводнике: Shift + правый клик по файлу → «Копировать как путь», затем вставить сюда.</span>
     </div>
     <div class="m-actions">
         <button type="button" class="btn btn--primary" disabled="@busy" @onclick="SaveAsync">Сохранить путь и загрузить</button>
@@ -35,9 +36,18 @@
     {
         <div class="form-errors" role="alert">@error</div>
     }
-    else if (status is { Path: not null, FileExists: false })
+    else if (status is { FileState: "NoAccess" })
     {
-        <div class="form-errors" role="alert">Файл по этому пути не найден. Проверьте путь; папка должна быть доступна службе «ClinicHub API».</div>
+        <div class="form-errors stack-sm" role="alert">
+            <div>Служба сервера работает от имени LOCAL SERVICE и не может прочитать эту папку (пользовательские папки — Рабочий стол,
+                Документы — ей по умолчанию закрыты). Разрешите ей <b>только чтение</b> этой папки: на этом компьютере откройте
+                PowerShell от имени администратора и выполните команду, затем нажмите «Загрузить сейчас».</div>
+            <code style="user-select: all; overflow-wrap: anywhere">@status.GrantCommand</code>
+        </div>
+    }
+    else if (status is { FileState: "NotFound" })
+    {
+        <div class="form-errors" role="alert">Файл по этому пути не найден. Проверьте путь и имя файла (вместе с .xlsx).</div>
     }
     else if (status?.LastError is not null)
     {
@@ -54,7 +64,7 @@
             <div class="m-stat"><div class="muted small">Пропущено строк</div><div class="m-stat__value">@(r.BadPhone + r.Duplicates)</div><div class="muted small">без мобильного: @r.BadPhone, повтор номера: @r.Duplicates</div></div>
         </div>
     }
-    else if (status?.Path is not null && error is null && status.LastError is null && status.FileExists)
+    else if (status is { FileState: "Ok", LastError: null } && error is null)
     {
         <div class="muted small">Таблица ещё не загружалась после запуска сервера — нажмите «Загрузить сейчас» или подождите несколько минут.</div>
     }
@@ -87,7 +97,7 @@
         {
             await Api.SetCardsPathAsync(path);
             status = await Api.CardsStatusAsync();
-            if (status.Path is not null && status.FileExists)
+            if (status is { Path: not null, FileState: "Ok" })
                 await Api.CardsSyncAsync();
             status = await Api.CardsStatusAsync();
             await OnImported.InvokeAsync();

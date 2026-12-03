@@ -122,3 +122,33 @@ public class CardsTableTests
             await db.Set<PatientCategory>().Where(c => c.PatientId == anna.Id).Select(c => c.Category).ToListAsync());
     }
 }
+
+public class CardsFileProbeTests
+{
+    [Fact]
+    public void ProbeTellsMissingFromPresent()
+    {
+        var dir = Directory.CreateTempSubdirectory("cards-probe-");
+        try
+        {
+            var file = Path.Combine(dir.FullName, "таблица.xlsx");
+            Assert.Equal(CardsFileState.NotSet, CardsRunner.Probe(null).State);
+            Assert.Equal(CardsFileState.NotFound, CardsRunner.Probe(file).State);
+            Assert.Equal(CardsFileState.NotFound, CardsRunner.Probe(dir.FullName).State);   // папка, а не файл
+
+            File.WriteAllBytes(file, [1, 2, 3]);
+            var (state, _, size) = CardsRunner.Probe(file);
+            Assert.Equal(CardsFileState.Ok, state);
+            Assert.Equal(3, size);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void GrantCommandQuotesRightsForPowerShell() =>
+        Assert.Equal("icacls \"" + Path.GetDirectoryName(Path.Combine("C:", "Карты", "т.xlsx")) + "\" /grant \"*S-1-5-19:(OI)(CI)RX\"",
+            CardsRunner.GrantCommand(Path.Combine("C:", "Карты", "т.xlsx")));
+}

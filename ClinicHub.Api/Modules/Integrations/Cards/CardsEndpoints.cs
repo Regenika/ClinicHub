@@ -19,9 +19,10 @@ public static class CardsEndpoints
         return app;
     }
 
+    /// <summary>FileState: NotSet, Ok, NotFound, NoAccess. GrantCommand — команда выдачи прав на чтение, если NoAccess.</summary>
     public record CardsStatusDto(
-        string? Path, bool FileExists, DateTime? FileChangedAt, DateTime? LastSuccessAt, DateTime? LastErrorAt,
-        string? LastError, CardsSyncResult? LastResult);
+        string? Path, bool FileExists, string FileState, string? GrantCommand, DateTime? FileChangedAt, DateTime? LastSuccessAt,
+        DateTime? LastErrorAt, string? LastError, CardsSyncResult? LastResult);
 
     public record CardsPathDto(string? Path);
 
@@ -30,10 +31,11 @@ public static class CardsEndpoints
     private static async Task<IResult> GetStatus(CardsRunner runner, CardsSyncState state, CancellationToken ct)
     {
         var path = await runner.GetPathAsync(ct);
-        var exists = false;
-        try { exists = path is not null && File.Exists(path); } catch (Exception) { /* недопустимый путь — считаем, что файла нет */ }
+        var (fileState, _, _) = CardsRunner.Probe(path);
         return Results.Ok(new CardsStatusDto(
-            path, exists, state.FileChangedAt, state.LastSuccessAt, state.LastErrorAt, state.LastError, state.LastResult));
+            path, fileState == CardsFileState.Ok, fileState.ToString(),
+            fileState == CardsFileState.NoAccess && path is not null ? CardsRunner.GrantCommand(path) : null,
+            state.FileChangedAt, state.LastSuccessAt, state.LastErrorAt, state.LastError, state.LastResult));
     }
 
     private static async Task<IResult> SetPath(CardsPathDto dto, CardsRunner runner, CancellationToken ct)
