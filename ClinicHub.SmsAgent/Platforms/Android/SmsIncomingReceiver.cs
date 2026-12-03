@@ -7,8 +7,9 @@ using ClinicHub.SmsAgent.Services;
 namespace ClinicHub.SmsAgent;
 
 /// <summary>
-/// Входящие SMS: ловит ответы с кодовым словом отказа от рассылки («НЕТ», «СТОП»…) и кладёт их в очередь
-/// на передачу серверу. Всё остальное игнорируется — не сохраняется, не пишется в журнал и не уходит с телефона.
+/// Входящие SMS: ловит ответы с кодовым словом отказа от рассылки («НЕТ», «СТОП»…) и ответ оператора об остатке
+/// пакета SMS, кладёт их в очередь на передачу серверу. Всё остальное игнорируется — не сохраняется,
+/// не пишется в журнал и не уходит с телефона.
 /// Permission = BROADCAST_SMS: принимать рассылку можно только от системы, а не от другого приложения.
 /// </summary>
 [BroadcastReceiver(Enabled = true, Exported = true, Permission = "android.permission.BROADCAST_SMS")]
@@ -31,7 +32,21 @@ public class SmsIncomingReceiver : BroadcastReceiver
             {
                 var from = group.Key;
                 var text = string.Concat(group.Select(p => p.MessageBody ?? ""));
-                if (from.Length == 0 || !SmsOptOut.IsOptOut(text))
+                if (from.Length == 0)
+                    continue;
+
+                // Ответ оператора на запрос остатков (*102#): сохраняем только число SMS и дату пакета.
+                if (OperatorBalance.IsOperatorSender(from) && OperatorBalance.TryParse(text, out var package))
+                {
+                    var sub = intent.GetIntExtra("subscription", -1);
+                    BalanceOutbox.Set(new BalanceReport(
+                        sub >= 0 ? sub : UssdBalance.DefaultSubscriptionId(),
+                        package.SmsLeft, package.ValidUntil?.ToString("yyyy-MM-dd"), DateTime.UtcNow));
+                    AgentLog.Write($"Остаток SMS: оператор сообщил — {package.SmsLeft} SMS, передам серверу.");
+                    continue;
+                }
+
+                if (!SmsOptOut.IsOptOut(text))
                     continue;
 
                 IncomingOutbox.Add(new IncomingSms(from, text.Trim(), DateTime.UtcNow));

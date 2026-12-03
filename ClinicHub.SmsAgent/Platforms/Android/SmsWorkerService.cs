@@ -130,6 +130,7 @@ public class SmsWorkerService : Service
                            $"Сервер {AgentSettings.BaseUrl}, телефон «{AgentSettings.PhoneNumber}», " +
                            $"разрешение SEND_SMS: {(MainActivity.HasSendSmsPermission(this) ? "есть" : "НЕТ")}, " +
                            $"разрешение RECEIVE_SMS (отказы от рассылки): {(MainActivity.HasReceiveSmsPermission(this) ? "есть" : "НЕТ")}, " +
+                           $"разрешение CALL_PHONE (остаток SMS у оператора): {(UssdBalance.HasCallPermission(this) ? "есть" : "НЕТ")}, " +
                            $"без ограничений батареи: {(pm?.IsIgnoringBatteryOptimizations(PackageName) == true ? "да" : "нет")} ===");
         }
         catch (Exception ex)
@@ -178,6 +179,12 @@ public class SmsWorkerService : Service
 
                     if (!ct.IsCancellationRequested)
                         await FlushIncomingAsync(api, ct);
+
+                    if (!ct.IsCancellationRequested)
+                    {
+                        RequestBalanceIfDue();
+                        await FlushBalanceAsync(api, ct);
+                    }
 
                     await AgentLog.FlushAsync(api, ct);
 
@@ -279,6 +286,59 @@ public class SmsWorkerService : Service
         }
     }
 
+    /// <summary>Остаток у оператора сверяем не реже этого, даже если рассылок не было (пакет обновляется раз в месяц).</summary>
+    private static readonly TimeSpan BalanceCheckEvery = TimeSpan.FromHours(6);
+
+    /// <summary>После рассылки ждём тишины — оператор не сразу учитывает отправленные SMS.</summary>
+    private static readonly TimeSpan BalanceCheckAfterSend = TimeSpan.FromMinutes(5);
+
+    private DateTime? _lastSendUtc;
+    private readonly HashSet<int> _usedSubscriptions = new();
+
+    /// <summary>
+    /// Спрашивает у оператора остаток пакета SMS: раз в несколько часов и через несколько минут после рассылки.
+    /// Запрос идёт по SIM по умолчанию и по тем линиям, с которых сервер просил отправлять.
+    /// </summary>
+    private void RequestBalanceIfDue()
+    {
+        if (!UssdBalance.HasCallPermission(this))
+            return;
+
+        var now = DateTime.UtcNow;
+        var last = AgentSettings.LastBalanceCheckUtc;
+        var afterSend = _lastSendUtc is { } sent && sent > last && now - sent >= BalanceCheckAfterSend;
+        if (!afterSend && now - last < BalanceCheckEvery)
+            return;
+
+        AgentSettings.LastBalanceCheckUtc = now;
+        var lines = _usedSubscriptions.Select(id => (int?)id).ToList();
+        if (lines.Count == 0)
+            lines.Add(UssdBalance.DefaultSubscriptionId());
+        foreach (var line in lines.Distinct())
+            UssdBalance.Request(line);
+    }
+
+    /// <summary>Передаёт серверу остатки SMS, которые сообщил оператор.</summary>
+    private async Task FlushBalanceAsync(AgentApi api, CancellationToken ct)
+    {
+        foreach (var report in BalanceOutbox.Snapshot())
+        {
+            ct.ThrowIfCancellationRequested();
+            var (ok, http) = await api.PostSimBalanceAsync(
+                AgentSettings.PhoneNumber, report.SubscriptionId, report.SmsLeft, report.ValidUntil, ct);
+            if (ok)
+            {
+                BalanceOutbox.Remove(report);
+                LogStatus($"Остаток SMS передан серверу: {report.SmsLeft}.");
+            }
+            else
+            {
+                LogVerbose($"Не удалось передать остаток SMS (код {http}) — повторю позже.");
+                return;
+            }
+        }
+    }
+
     /// <summary>Задержка перед следующей попыткой растёт с числом подряд идущих ошибок,
     /// но не превышает <see cref="MaxBackoff"/> — чтобы не долбить недоступный сервер,
     /// но и не ждать вечность, когда он снова появится.</summary>
@@ -330,6 +390,12 @@ public class SmsWorkerService : Service
                     (success, message) = await SmsSender.SendAsync(
                         task.Phone, task.Message, task.SubscriptionId, task.TaskId, ct);
                     segments = task.Segments > 0 ? task.Segments : 1;
+                    if (success)
+                    {
+                        _lastSendUtc = DateTime.UtcNow;
+                        if (task.SubscriptionId is { } line && line >= 0)
+                            _usedSubscriptions.Add(line);
+                    }
                     LogStatus(success
                         ? $"Задача #{task.TaskId}: SMS отправлено ({message})"
                         : $"Задача #{task.TaskId}: SMS НЕ отправлено — {message}");

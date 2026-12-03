@@ -42,7 +42,11 @@ public class MainActivity : MauiAppCompatActivity
         if (activity is null)
             return false;
 
-        var need = new List<string> { Android.Manifest.Permission.SendSms, Android.Manifest.Permission.ReceiveSms };
+        // SEND_SMS обязательно; RECEIVE_SMS — отказы «НЕТ» и ответ оператора об остатке; CALL_PHONE — USSD-запрос остатка.
+        var need = new List<string>
+        {
+            Android.Manifest.Permission.SendSms, Android.Manifest.Permission.ReceiveSms, Android.Manifest.Permission.CallPhone,
+        };
         if (Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu)
             need.Add(Android.Manifest.Permission.PostNotifications);
 

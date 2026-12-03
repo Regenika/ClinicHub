@@ -11,6 +11,9 @@ public class DashboardSummaryDto
     public int PhonesTotal { get; set; }
     public List<SimBalanceDto> SimBalances { get; set; } = new();
 
+    /// <summary>Сколько пациентов за последние 7 дней отказались от рассылки ответным SMS («НЕТ», «СТОП»).</summary>
+    public int OptOutsLast7Days { get; set; }
+
     /// <summary>Статус подключения каждого телефона отдельно (для дашборда).</summary>
     public List<PhoneStatusDto> Phones { get; set; } = new();
 }

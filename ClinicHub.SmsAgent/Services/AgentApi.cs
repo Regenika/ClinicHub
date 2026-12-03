@@ -205,6 +205,26 @@ public sealed class AgentApi : IDisposable
         }
     }
 
+    /// <summary>Передаёт серверу остаток пакета SMS по данным оператора. Http: код ответа (0 — сервер не ответил).</summary>
+    public async Task<(bool Ok, int Http)> PostSimBalanceAsync(
+        string phoneNumber, int? subscriptionId, int smsLeft, string? validUntil, CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await PostJson(
+                $"/api/agent/{Uri.EscapeDataString(phoneNumber)}/sim-balance", new { subscriptionId, smsLeft, validUntil }, ct);
+            return (resp.IsSuccessStatusCode, (int)resp.StatusCode);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return (false, 0);
+        }
+    }
+
     private async Task<HttpResponseMessage> PostJson(
         string path, object body, CancellationToken ct)
     {

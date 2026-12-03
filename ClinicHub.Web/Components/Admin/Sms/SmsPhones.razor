@@ -97,14 +97,15 @@
                         <span class="muted small">до @s.LimitPerMinute в минуту, @s.LimitPerDay в день</span>
                         @if (balanceSim == s.Id)
                         {
-                            <input type="number" min="0" aria-label="Баланс, рублей" @bind="balance" style="max-width: 120px" />
+                            <input type="number" min="0" aria-label="Остаток SMS по тарифу" @bind="balance" style="max-width: 120px" />
                             <button type="button" class="btn btn--primary btn--sm" disabled="@busy" @onclick="() => SaveBalanceAsync(s)">Сохранить</button>
                         }
                         else
                         {
-                            <button type="button" class="btn btn--outline btn--sm" @onclick="() => EditBalance(s)">Баланс: @s.Balance ₽</button>
+                            <button type="button" class="btn btn--outline btn--sm" title="Изменить остаток вручную" @onclick="() => EditBalance(s)">Осталось SMS: @s.Balance</button>
                         }
                     </div>
+                    <p class="muted small" style="margin-top: -6px">@BalanceSource(s)</p>
                 }
             </article>
         }
@@ -154,6 +155,15 @@
     }
 
     private static string LastSeen(PhoneDto p) => p.LastSeenAt is { } at ? "был на связи " + MailingText.When(at) : "ещё не подключался";
+
+    /// <summary>Откуда взят остаток: сверен с оператором (телефон сам спрашивает *102#) или введён вручную.</summary>
+    private static string BalanceSource(SimCardDto s)
+    {
+        if (s.OperatorCheckedAt is not { } at)
+            return "Остаток введён вручную. Телефон с Билайном сверит его с оператором сам — после обновления приложения и разрешения «Телефон».";
+        var note = s.OperatorNote is { } n && n.Contains('(') ? " " + n[n.IndexOf('(')..] : "";
+        return $"Сверено с оператором {MailingText.When(at)}{note}.";
+    }
 
     private void EditBalance(SimCardDto s)
     {
