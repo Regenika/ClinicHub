@@ -209,6 +209,7 @@ public class ClinicHubDbContext : DbContext
         VisitModel.Configure(modelBuilder);
         ScenarioModel.Configure(modelBuilder);
         ConsentModel.Configure(modelBuilder);
+        Modules.Integrations.Cards.CardsModel.Configure(modelBuilder);
     }
 }
 /// <summary>Для dotnet ef: миграции создаются без запуска сервера и без настоящей базы (ADR-0014).</summary>

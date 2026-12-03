@@ -24,6 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Образец таблицы карточек с выдуманными данными (настоящих пациентов в репозитории нет). -->
+    <None Update="Fixtures\cards-sample.xlsx" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

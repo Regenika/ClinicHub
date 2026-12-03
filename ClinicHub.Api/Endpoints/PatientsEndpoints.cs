@@ -26,10 +26,10 @@ public static class PatientsEndpoints
     /// <summary>
     /// Кому слать рассылку (мастер веб-панели, ADR-0012): all — все с телефоном; recent — были за months месяцев;
     /// lost — не были дольше months месяцев (и нет будущей записи); service — делали услугу serviceId (по каталогу);
-    /// birthday — день рождения в месяце month (1–12). Возвращает id пациентов; согласия проверит расчёт рассылки.
+    /// category — категория услуг из таблицы карточек; birthday — день рождения в месяце month (1–12). Возвращает id пациентов; согласия проверит расчёт рассылки.
     /// </summary>
     private static async Task<IResult> GetAudience(
-        Data.ClinicHubDbContext db, string? kind, int? months, string? serviceId, int? month, CancellationToken ct)
+        Data.ClinicHubDbContext db, string? kind, int? months, string? serviceId, int? month, string? category, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var query = db.Patients.Where(p => p.Phone != "");
@@ -54,6 +54,14 @@ public static class PatientsEndpoints
                 query = query.Where(p => db.VisitServices.Any(vs => vs.ServiceId == serviceId
                     && vs.Visit!.PatientId == p.Id && vs.Visit.Status == Modules.Visits.VisitStatus.Completed));
                 break;
+            case "category":
+                // Категория услуг из таблицы карточек (ADR-0016).
+                if (string.IsNullOrWhiteSpace(category))
+                    return Results.BadRequest("Выберите категорию услуг.");
+                var wanted = category.Trim().ToLower();
+                query = query.Where(p => db.Set<Modules.Integrations.Cards.PatientCategory>()
+                    .Any(c => c.PatientId == p.Id && c.Category == wanted));
+                break;
             case "birthday":
                 if (month is not (>= 1 and <= 12))
                     return Results.BadRequest("Укажите месяц от 1 до 12.");
@@ -63,7 +71,7 @@ public static class PatientsEndpoints
                 var byMonth = births.Where(b => b.DateOfBirth!.Value.Month == month).Select(b => b.Id).OrderBy(i => i).ToList();
                 return Results.Ok(new { count = byMonth.Count, ids = byMonth });
             default:
-                return Results.BadRequest("kind: all, recent, lost, service или birthday.");
+                return Results.BadRequest("kind: all, recent, lost, service, category или birthday.");
         }
 
         var ids = await query.OrderBy(p => p.Id).Select(p => p.Id).Take(20000).ToListAsync(ct);

@@ -38,6 +38,11 @@ public enum ConsentSource
     Dikidi,
     /// <summary>Ответ пациента по SMS, например «СТОП» (PLAN 1.4).</summary>
     Sms,
+    /// <summary>
+    /// Таблица карточек: согласие или отказ, распознанные по фото бумажной карты (EvidenceRef — номер карты).
+    /// Решение Свята 03.12.2026, ADR-0016: «ДА» даёт согласие на рекламу по SMS, если в журнале ещё нет записей.
+    /// </summary>
+    Cards,
 }
 
 public class ConsentRecord
