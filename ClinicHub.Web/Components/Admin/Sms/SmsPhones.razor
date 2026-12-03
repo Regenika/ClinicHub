@@ -35,8 +35,13 @@
                         }
                     }
                     → «Подключиться по этому адресу».</li>
-                <li>Телефон и его SIM-карты появятся здесь в течение минуты. Затем впишите баланс SIM.</li>
+                <li>Разрешите приложению всё, что оно спросит: «SMS» — отправка и приём ответов «НЕТ», «Телефон» — запрос остатка SMS у оператора.</li>
+                <li>Телефон и его SIM-карта появятся здесь в течение минуты. Остаток SMS телефон с Билайном сверит с оператором сам; для другого оператора впишите остаток вручную.</li>
             </ol>
+            <p class="muted small" style="margin: 0">
+                <b>Телефон уносят из клиники?</b> Ему нужен VPN до сети клиники (WireGuard на роутере): в приложении WireGuard включите туннель и «Постоянную VPN»,
+                а в «ClinicHub SMS» впишите адрес вручную («Дополнительно ▾») — автопоиск через VPN не работает.
+            </p>
             <p class="muted small" style="margin: 0">
                 Не подключается — проверьте на телефоне в браузере <code>http://@(addresses.FirstOrDefault() ?? "IP")<text>:</text>@apiPort/api/health</code>.
                 Не открывается: сеть этого компьютера должна быть «Частной» (не «Общедоступной»), а VPN на нём не должен забирать локальную сеть.
@@ -97,14 +102,15 @@
                         <span class="muted small">до @s.LimitPerMinute в минуту, @s.LimitPerDay в день</span>
                         @if (balanceSim == s.Id)
                         {
-                            <input type="number" min="0" aria-label="Баланс, рублей" @bind="balance" style="max-width: 120px" />
+                            <input type="number" min="0" aria-label="Остаток SMS по тарифу" @bind="balance" style="max-width: 120px" />
                             <button type="button" class="btn btn--primary btn--sm" disabled="@busy" @onclick="() => SaveBalanceAsync(s)">Сохранить</button>
                         }
                         else
                         {
-                            <button type="button" class="btn btn--outline btn--sm" @onclick="() => EditBalance(s)">Баланс: @s.Balance ₽</button>
+                            <button type="button" class="btn btn--outline btn--sm" title="Изменить остаток вручную" @onclick="() => EditBalance(s)">Осталось SMS: @s.Balance</button>
                         }
                     </div>
+                    <p class="muted small" style="margin-top: -6px">@BalanceSource(s)</p>
                 }
             </article>
         }
@@ -154,6 +160,15 @@
     }
 
     private static string LastSeen(PhoneDto p) => p.LastSeenAt is { } at ? "был на связи " + MailingText.When(at) : "ещё не подключался";
+
+    /// <summary>Откуда взят остаток: сверен с оператором (телефон сам спрашивает *102#) или введён вручную.</summary>
+    private static string BalanceSource(SimCardDto s)
+    {
+        if (s.OperatorCheckedAt is not { } at)
+            return "Остаток введён вручную. Телефон с Билайном сверит его с оператором сам — после обновления приложения и разрешения «Телефон».";
+        var note = s.OperatorNote is { } n && n.Contains('(') ? " " + n[n.IndexOf('(')..] : "";
+        return $"Сверено с оператором {MailingText.When(at)}{note}.";
+    }
 
     private void EditBalance(SimCardDto s)
     {

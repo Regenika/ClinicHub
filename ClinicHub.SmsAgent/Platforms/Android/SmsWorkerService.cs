@@ -129,6 +129,8 @@ public class SmsWorkerService : Service
             AgentLog.Write($"=== Сервис запущен. Android {Build.VERSION.Release} (API {(int)Build.VERSION.SdkInt}), {Build.Manufacturer} {Build.Model}. " +
                            $"Сервер {AgentSettings.BaseUrl}, телефон «{AgentSettings.PhoneNumber}», " +
                            $"разрешение SEND_SMS: {(MainActivity.HasSendSmsPermission(this) ? "есть" : "НЕТ")}, " +
+                           $"разрешение RECEIVE_SMS (отказы от рассылки): {(MainActivity.HasReceiveSmsPermission(this) ? "есть" : "НЕТ")}, " +
+                           $"разрешение CALL_PHONE (остаток SMS у оператора): {(UssdBalance.HasCallPermission(this) ? "есть" : "НЕТ")}, " +
                            $"без ограничений батареи: {(pm?.IsIgnoringBatteryOptimizations(PackageName) == true ? "да" : "нет")} ===");
         }
         catch (Exception ex)
@@ -174,6 +176,15 @@ public class SmsWorkerService : Service
 
                     if (!ct.IsCancellationRequested)
                         await PollTasksAsync(api, ct);
+
+                    if (!ct.IsCancellationRequested)
+                        await FlushIncomingAsync(api, ct);
+
+                    if (!ct.IsCancellationRequested)
+                    {
+                        RequestBalanceIfDue();
+                        await FlushBalanceAsync(api, ct);
+                    }
 
                     await AgentLog.FlushAsync(api, ct);
 
@@ -239,6 +250,104 @@ public class SmsWorkerService : Service
         LogStatus($"Подключено заново как «{id}».");
     }
 
+    /// <summary>
+    /// Передаёт серверу накопленные отказы от рассылки (входящие SMS с кодовым словом). Сообщение уходит из
+    /// очереди, только когда сервер его принял; при сбое связи остаётся до следующего цикла.
+    /// </summary>
+    private async Task FlushIncomingAsync(AgentApi api, CancellationToken ct)
+    {
+        foreach (var sms in IncomingOutbox.Snapshot())
+        {
+            ct.ThrowIfCancellationRequested();
+            var (accepted, outcome, http) = await api.PostIncomingAsync(
+                AgentSettings.PhoneNumber, sms.From, sms.Text, sms.ReceivedAt, ct);
+            if (accepted)
+            {
+                IncomingOutbox.Remove(sms);
+                LogStatus(outcome switch
+                {
+                    "Revoked" => "Отказ от рассылки передан серверу: согласие отозвано.",
+                    "AlreadyRevoked" => "Отказ от рассылки передан серверу: согласие уже было отозвано.",
+                    "UnknownSender" => "Отказ от рассылки передан серверу: такого номера нет среди пациентов.",
+                    _ => "Входящее SMS передано серверу.",
+                });
+            }
+            else if (http == 404)
+            {
+                // Сервер старой версии: отказы пока принимать не умеет. Ждём обновления, очередь не теряем.
+                LogVerbose("Сервер не принимает отказы от рассылки (нужна новая версия сервера) — повторю позже.");
+                return;
+            }
+            else
+            {
+                LogVerbose($"Не удалось передать отказ от рассылки (код {http}) — повторю позже.");
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Остаток у оператора сверяем раз в сутки, даже если рассылок не было (пакет обновляется раз в месяц).
+    /// Чаще нельзя: на каждый запрос Билайн присылает на телефон SMS, а телефон может быть личным.
+    /// </summary>
+    private static readonly TimeSpan BalanceCheckEvery = TimeSpan.FromHours(24);
+
+    /// <summary>После рассылки ждём тишины — оператор не сразу учитывает отправленные SMS.</summary>
+    private static readonly TimeSpan BalanceCheckAfterSend = TimeSpan.FromMinutes(5);
+
+    private DateTime? _lastSendUtc;
+    private readonly HashSet<int> _usedSubscriptions = new();
+
+    /// <summary>
+    /// Спрашивает у оператора остаток пакета SMS: раз в сутки и через несколько минут после рассылки, только с 9 до 20.
+    /// Запрос идёт по SIM по умолчанию и по тем линиям, с которых сервер просил отправлять.
+    /// </summary>
+    private void RequestBalanceIfDue()
+    {
+        if (!UssdBalance.HasCallPermission(this))
+            return;
+
+        // Только днём (по часам телефона): ответ оператора приходит SMS со звуком — ночью владельца не будим.
+        if (DateTime.Now.Hour is < 9 or >= 20)
+            return;
+
+        var now = DateTime.UtcNow;
+        var last = AgentSettings.LastBalanceCheckUtc;
+        // После отправок — не чаще раза в час: одиночные сообщения в течение дня не должны засыпать телефон ответами оператора.
+        var afterSend = _lastSendUtc is { } sent && sent > last && now - sent >= BalanceCheckAfterSend
+                        && now - last >= TimeSpan.FromHours(1);
+        if (!afterSend && now - last < BalanceCheckEvery)
+            return;
+
+        AgentSettings.LastBalanceCheckUtc = now;
+        var lines = _usedSubscriptions.Select(id => (int?)id).ToList();
+        if (lines.Count == 0)
+            lines.Add(UssdBalance.DefaultSubscriptionId());
+        foreach (var line in lines.Distinct())
+            UssdBalance.Request(line);
+    }
+
+    /// <summary>Передаёт серверу остатки SMS, которые сообщил оператор.</summary>
+    private async Task FlushBalanceAsync(AgentApi api, CancellationToken ct)
+    {
+        foreach (var report in BalanceOutbox.Snapshot())
+        {
+            ct.ThrowIfCancellationRequested();
+            var (ok, http) = await api.PostSimBalanceAsync(
+                AgentSettings.PhoneNumber, report.SubscriptionId, report.SmsLeft, report.ValidUntil, ct);
+            if (ok)
+            {
+                BalanceOutbox.Remove(report);
+                LogStatus($"Остаток SMS передан серверу: {report.SmsLeft}.");
+            }
+            else
+            {
+                LogVerbose($"Не удалось передать остаток SMS (код {http}) — повторю позже.");
+                return;
+            }
+        }
+    }
+
     /// <summary>Задержка перед следующей попыткой растёт с числом подряд идущих ошибок,
     /// но не превышает <see cref="MaxBackoff"/> — чтобы не долбить недоступный сервер,
     /// но и не ждать вечность, когда он снова появится.</summary>
@@ -290,6 +399,12 @@ public class SmsWorkerService : Service
                     (success, message) = await SmsSender.SendAsync(
                         task.Phone, task.Message, task.SubscriptionId, task.TaskId, ct);
                     segments = task.Segments > 0 ? task.Segments : 1;
+                    if (success)
+                    {
+                        _lastSendUtc = DateTime.UtcNow;
+                        if (task.SubscriptionId is { } line && line >= 0)
+                            _usedSubscriptions.Add(line);
+                    }
                     LogStatus(success
                         ? $"Задача #{task.TaskId}: SMS отправлено ({message})"
                         : $"Задача #{task.TaskId}: SMS НЕ отправлено — {message}");

@@ -67,3 +67,25 @@ public class AgentLogRequest
     public string DeviceName { get; set; } = "";
     public List<string> Lines { get; set; } = new();
 }
+
+/// <summary>Входящее SMS с кодовым словом отказа от рассылки (см. <see cref="ClinicHub.Core.SmsOptOut"/>).</summary>
+public class AgentIncomingSmsRequest
+{
+    /// <summary>Номер отправителя, как его показал телефон.</summary>
+    public string From { get; set; } = "";
+    public string Text { get; set; } = "";
+
+    /// <summary>Когда телефон получил сообщение (UTC).</summary>
+    public DateTime? ReceivedAt { get; set; }
+}
+
+/// <summary>Остаток пакета SMS на SIM по данным оператора (телефон сам запрашивает его USSD-командой).</summary>
+public class AgentSimBalanceRequest
+{
+    /// <summary>Линия Android, на которую пришёл ответ оператора; null — телефон не смог определить.</summary>
+    public int? SubscriptionId { get; set; }
+    public int SmsLeft { get; set; }
+
+    /// <summary>До какого числа действует пакет (дата из ответа оператора), если она была в ответе.</summary>
+    public DateOnly? ValidUntil { get; set; }
+}

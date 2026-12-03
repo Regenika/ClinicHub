@@ -42,6 +42,13 @@ public static class AgentSettings
         set => Preferences.Default.Set(KeyBatteryAsked, value);
     }
 
+    /// <summary>Когда последний раз спрашивали у оператора остаток SMS (UTC) — чтобы не слать USSD при каждом перезапуске.</summary>
+    public static DateTime LastBalanceCheckUtc
+    {
+        get => new(Preferences.Default.Get("agent.balance_check_ticks", 0L), DateTimeKind.Utc);
+        set => Preferences.Default.Set("agent.balance_check_ticks", value.Ticks);
+    }
+
     public static int HeartbeatIntervalMs
     {
         get => Preferences.Default.Get("agent.heartbeat_ms", DefaultHeartbeatIntervalMs);

@@ -447,3 +447,33 @@ input[type=search], input[type=date], input[type=time], input[type=datetime-loca
     font: inherit; color: var(--ink); background: #fff;
 }
 .admin-nav { flex-direction: column; align-items: flex-start; gap: 6px; }
+
+/* Админка: на широком экране разделы — в боковой колонке (13 ссылок не помещались в шапку в одну строку),
+   на телефоне — две прокручиваемые строки сверху. Колонка включается, только когда меню есть (после входа). */
+.admin-nav { min-width: 0; max-width: 100%; }
+.admin-nav__group { max-width: 100%; }
+@media (max-width: 999px) {
+    .admin-nav { width: 100%; }
+    .admin-nav__group { flex-wrap: nowrap; overflow-x: auto; width: 100%; padding-bottom: 4px; scrollbar-width: none; }
+    .admin-nav__group a { white-space: nowrap; padding: 6px 0; }
+    .admin-nav__label { flex: none; width: 38px; }
+    .admin-header__user { margin-left: 0; width: 100%; justify-content: space-between; }
+}
+@media (max-width: 760px) {
+    .m-cons { flex-wrap: wrap; }
+}
+@media (min-width: 1000px) {
+    .admin-shell:has(.admin-nav) { display: grid; grid-template-columns: 248px minmax(0, 1fr); align-items: start; min-height: 100vh; }
+    .admin-shell:has(.admin-nav) .admin-header { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-bottom: 0; border-right: 1px solid var(--line); }
+    .admin-shell:has(.admin-nav) .admin-header__row { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 24px; min-height: 100%; max-width: none; margin: 0; padding: 26px 16px 20px; }
+    .admin-shell:has(.admin-nav) .logo { padding: 0 12px; }
+    .admin-shell:has(.admin-nav) .admin-nav { width: 100%; gap: 22px; }
+    .admin-shell:has(.admin-nav) .admin-nav__group { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 2px; width: 100%; }
+    .admin-shell:has(.admin-nav) .admin-nav__label { padding: 0 12px 6px; }
+    .admin-shell:has(.admin-nav) .admin-nav a { display: block; padding: 9px 12px; border-radius: 10px; }
+    .admin-shell:has(.admin-nav) .admin-nav a:hover { background: var(--surface-soft); }
+    .admin-shell:has(.admin-nav) .admin-nav a.active { background: var(--accent-soft); }
+    .admin-shell:has(.admin-nav) .admin-header__user { margin: auto 0 0; padding: 16px 12px 0; border-top: 1px solid var(--line); flex-direction: column; align-items: flex-start; gap: 10px; }
+    .admin-shell:has(.admin-nav) .admin-main { max-width: 1160px; margin: 0; padding: 36px 40px 64px; }
+}
+.admin-header__user a { white-space: nowrap; }

@@ -65,6 +65,10 @@ public static class DashboardEndpoints
         foreach (var sim in result.SimBalances)
             sim.TodaySegments = segmentsBySim.GetValueOrDefault(sim.SimCardId);
 
+        var weekAgo = DateTime.UtcNow.AddDays(-7);
+        result.OptOutsLast7Days = await db.ConsentRecords.CountAsync(r =>
+            r.Source == Modules.Consents.ConsentSource.Sms && !r.Granted && r.RecordedAt >= weekAgo);
+
         result.Phones = await db.Phones
             .OrderBy(p => p.Id)
             .Select(p => new PhoneStatusDto

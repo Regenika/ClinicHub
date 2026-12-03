@@ -35,6 +35,12 @@ public class SimCardDto
     public int Balance { get; set; }
     public int? SubscriptionId { get; set; }
     public bool IsActive { get; set; }
+
+    /// <summary>Когда остаток последний раз сверен с оператором (UTC); null — остаток вводили только вручную.</summary>
+    public DateTime? OperatorCheckedAt { get; set; }
+
+    /// <summary>Подпись последней сверки, например «Остаток от оператора (пакет до 16.12.2026)».</summary>
+    public string? OperatorNote { get; set; }
 }
 
 public class SimCardInputDto
