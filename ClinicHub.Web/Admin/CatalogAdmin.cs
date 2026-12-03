@@ -26,6 +26,9 @@ public sealed class ServiceForm
     [Range(15, 240, ErrorMessage = "Длительность — от 15 до 240 минут.")]
     public int DurationMinutes { get; set; } = 45;
 
+    [StringLength(100, ErrorMessage = "Раздел — до 100 символов.")]
+    public string? Section { get; set; }
+
     public bool IsVisible { get; set; } = true;
 }
 
@@ -52,7 +55,7 @@ public sealed class DoctorForm
     public HashSet<int> ServiceIds { get; set; } = [];
 }
 
-public sealed record ServiceRow(int Id, string Key, string Name, string Price, int DurationMinutes, bool IsVisible, int Order);
+public sealed record ServiceRow(int Id, string Key, string Name, string Price, int DurationMinutes, bool IsVisible, int Order, string Section);
 public sealed record DoctorRow(int Id, string Key, string Name, string Role, bool IsVisible, IReadOnlyList<string> ServiceNames);
 public sealed record PriceChangeRow(string Service, string OldPrice, string NewPrice, string ChangedBy, DateTime ChangedAt);
 
@@ -70,7 +73,7 @@ public sealed class CatalogAdmin(IDbContextFactory<SiteDbContext> dbFactory, Sit
         await using var db = await dbFactory.CreateDbContextAsync();
         return await db.CatalogServices.AsNoTracking()
             .OrderBy(s => s.Order).ThenBy(s => s.Id)
-            .Select(s => new ServiceRow(s.Id, s.Key, s.Name, s.Price, s.DurationMinutes, s.IsVisible, s.Order))
+            .Select(s => new ServiceRow(s.Id, s.Key, s.Name, s.Price, s.DurationMinutes, s.IsVisible, s.Order, s.Section))
             .ToListAsync();
     }
 
@@ -81,7 +84,7 @@ public sealed class CatalogAdmin(IDbContextFactory<SiteDbContext> dbFactory, Sit
             .Select(s => new ServiceForm
             {
                 Id = s.Id, Key = s.Key, Name = s.Name, Text = s.Text, Price = s.Price,
-                DurationMinutes = s.DurationMinutes, IsVisible = s.IsVisible,
+                DurationMinutes = s.DurationMinutes, Section = s.Section, IsVisible = s.IsVisible,
             })
             .FirstOrDefaultAsync();
     }
@@ -116,6 +119,7 @@ public sealed class CatalogAdmin(IDbContextFactory<SiteDbContext> dbFactory, Sit
         s.Text = f.Text?.Trim() ?? "";
         s.Price = f.Price.Trim();
         s.DurationMinutes = f.DurationMinutes;
+        s.Section = f.Section?.Trim() ?? "";
         s.IsVisible = f.IsVisible;
         s.UpdatedAt = now;
         await db.SaveChangesAsync();

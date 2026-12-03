@@ -55,6 +55,7 @@ builder.Configuration.AddJsonFile("site-content.json", optional: false, reloadOn
 // Каталог услуг и врачей — временно в схеме site, пока его нет в ClinicHub.Api (Issue #13).
 builder.Services.AddSingleton<DbSiteCatalog>();
 builder.Services.AddSingleton<ISiteCatalog>(sp => sp.GetRequiredService<DbSiteCatalog>());
+builder.Services.AddScoped<PriceFeedBuilder>();
 
 // Веб-админка /admin (ADR-0005, ADR-0007 §5): вход редакторов по куке, только из сети клиники.
 builder.Services.AddAuthentication(AdminAuth.Scheme).AddCookie(AdminAuth.Scheme, o =>
@@ -180,6 +181,7 @@ static Task WriteWaitPage(HttpContext context, int seconds, string title, string
 
 app.MapStaticAssets();
 app.MapSeoEndpoints();
+app.MapPriceFeedEndpoints();
 app.MapMediaEndpoints();
 // Выход из админки: обычная форма POST с антифорджери-токеном (кнопка в шапке админки).
 // Токен проверяем явно: у эндпоинта без привязки формы метаданные антифорджери запрос сами не отклоняют.

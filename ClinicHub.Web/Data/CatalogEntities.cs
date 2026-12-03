@@ -19,6 +19,9 @@ public sealed class CatalogService
     public string Price { get; set; } = "";
     public int DurationMinutes { get; set; } = 45;
 
+    /// <summary>Раздел прайс-листа («Лазерная эпиляция», «Инъекции»): по нему Яндекс группирует цены в карточке (ADR-0017). Пусто — «Услуги».</summary>
+    public string Section { get; set; } = "";
+
     public bool IsVisible { get; set; } = true;
     public int Order { get; set; }
     public DateTime UpdatedAt { get; set; }
