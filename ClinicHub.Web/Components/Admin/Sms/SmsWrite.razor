@@ -50,7 +50,7 @@
                 }
             </div>
 
-            <TemplatePicker Templates="templates" @bind-Text="text" @bind-SelectedId="templateId" Marketing="marketing" IdPrefix="w" Notify="@((string n) => done = n)" />
+            <TemplatePicker Templates="templates" @bind-Text="text" @bind-SelectedId="templateId" Marketing="marketing" Footer="@footer" IdPrefix="w" Notify="@((string n) => done = n)" />
 
             <fieldset class="field">
                 <legend>Что это за сообщение</legend>
@@ -59,7 +59,7 @@
                         <span><b>По записи или лечению</b><br /><span class="muted small">Перенос, напоминание, анализы готовы. Хватает согласия на обработку данных.</span></span>
                     </button>
                     <button type="button" class="m-choice @(marketing ? "m-choice--on" : "")" aria-pressed="@marketing" @onclick="() => marketing = true">
-                        <span><b>Реклама или акция</b><br /><span class="muted small">Только тем, кто согласился получать рекламу. В конце добавим «Отказ: СТОП».</span></span>
+                        <span><b>Реклама или акция</b><br /><span class="muted small">Только тем, кто согласился получать рекламу. В конце добавим подпись с тем, как отказаться (меняется в «Шаблонах»).</span></span>
                     </button>
                 </div>
             </fieldset>
@@ -77,8 +77,8 @@
 
         <aside class="card card--soft stack-sm m-split__side" aria-label="Как увидит пациент">
             <div class="muted small">Так увидит пациент</div>
-            <div class="m-bubble">@(string.IsNullOrWhiteSpace(text) ? "Здесь появится текст" : MailingText.Preview(text, patient?.FullName ?? "Анна Смирнова", marketing))</div>
-            <div class="muted small">@MailingText.Counter(MailingText.Preview(text, patient?.FullName ?? "Анна Смирнова", marketing))</div>
+            <div class="m-bubble">@(string.IsNullOrWhiteSpace(text) ? "Здесь появится текст" : MailingText.Preview(text, patient?.FullName ?? "Анна Смирнова", marketing, footer))</div>
+            <div class="muted small">@MailingText.Counter(MailingText.Preview(text, patient?.FullName ?? "Анна Смирнова", marketing, footer))</div>
         </aside>
     </div>
 </section>
@@ -93,6 +93,7 @@
     private string query = "", text = "", templateId = "";
     private bool marketing, busy, searching;
     private string? error, done;
+    private string? footer;
     private CancellationTokenSource? searchCts;
 
     protected override async Task OnInitializedAsync()
@@ -100,6 +101,7 @@
         try
         {
             templates = (await Api.TemplatesAsync()).Where(t => t.IsActive).OrderBy(t => t.Name).ToList();
+            footer = await Api.SmsFooterTextAsync();
             if (PatientId is int id)
                 await PickAsync(await Api.PatientAsync(id));
         }
@@ -174,7 +176,7 @@
                 Purpose = marketing ? MessagePurpose.Marketing : MessagePurpose.Service,
                 Title = $"Сообщение: {patient.FullName}",
                 SendMode = SendMode.Now,
-                TextTemplate = MailingText.ForSend(text, marketing),
+                TextTemplate = MailingText.ForSend(text, marketing, footer),
                 Recipients = [new RecipientInputDto { PatientId = patient.Id }],
             });
             done = $"Сообщение для {patient.FullName} поставлено в очередь.";
