@@ -559,6 +559,34 @@ namespace ClinicHub.Api.Migrations
                     b.ToTable("Channels", "publishing");
                 });
 
+            modelBuilder.Entity("ClinicHub.Api.Modules.Publishing.ChannelStat", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ChannelId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CollectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Subscribers")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChannelId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("ChannelStats", "publishing");
+                });
+
             modelBuilder.Entity("ClinicHub.Api.Modules.Publishing.Post", b =>
                 {
                     b.Property<int>("Id")
@@ -653,6 +681,9 @@ namespace ClinicHub.Api.Migrations
                     b.Property<int>("ChannelId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("Comments")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Error")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -661,13 +692,22 @@ namespace ClinicHub.Api.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<int?>("Likes")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("NextAttemptAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("PostId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("Reposts")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("StatsAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Status")
@@ -678,6 +718,9 @@ namespace ClinicHub.Api.Migrations
                     b.Property<string>("Url")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
+
+                    b.Property<int?>("Views")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -1528,6 +1571,17 @@ namespace ClinicHub.Api.Migrations
                     b.Navigation("Scenario");
 
                     b.Navigation("Step");
+                });
+
+            modelBuilder.Entity("ClinicHub.Api.Modules.Publishing.ChannelStat", b =>
+                {
+                    b.HasOne("ClinicHub.Api.Modules.Publishing.Channel", "Channel")
+                        .WithMany()
+                        .HasForeignKey("ChannelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Channel");
                 });
 
             modelBuilder.Entity("ClinicHub.Api.Modules.Publishing.PostMedia", b =>
