@@ -16,6 +16,7 @@
     <div class="admin-head">
         <h1 class="h2">Публикации</h1>
         <div class="m-actions">
+            <a class="btn btn--outline" href="/admin/media-center/statistika">Статистика</a>
             <a class="btn btn--outline" href="/admin/media-center/kanaly">Каналы</a>
             <a class="btn btn--primary" href="/admin/media-center/post/new">Новый пост</a>
         </div>
@@ -115,6 +116,10 @@
                                     @if (t.Url is not null)
                                     {
                                         <a class="small" href="@t.Url" target="_blank" rel="noopener">Открыть пост</a>
+                                    }
+                                    @if (t.Status == PostTargetStatus.Sent && MediaText.StatsLine(t) is { } numbers)
+                                    {
+                                        <span class="muted small">@numbers</span>
                                     }
                                     @if (t.Status is PostTargetStatus.Failed or PostTargetStatus.Uncertain)
                                     {

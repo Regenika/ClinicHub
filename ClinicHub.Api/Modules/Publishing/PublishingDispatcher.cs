@@ -14,6 +14,7 @@ public sealed class PublishingDispatcher(
     ClinicHubDbContext db,
     IEnumerable<IChannelConnector> connectors,
     ChannelSecretProtector secrets,
+    ChannelGate gate,
     TimeProvider time,
     ILogger<PublishingDispatcher> logger)
 {
@@ -58,6 +59,12 @@ public sealed class PublishingDispatcher(
 
     private async Task PublishOneAsync(int targetId, CancellationToken ct)
     {
+        var channelId = await db.Set<PostTarget>().Where(t => t.Id == targetId).Select(t => (int?)t.ChannelId).FirstOrDefaultAsync(ct);
+        if (channelId is null)
+            return;
+        // С каналом одновременно работает кто-то один (см. ChannelGate): сбор статистики мог только что продлить токен.
+        using var turn = await gate.EnterAsync(channelId.Value, ct);
+
         var target = await db.Set<PostTarget>()
             .Include(t => t.Channel)
             .Include(t => t.Post)
@@ -66,6 +73,7 @@ public sealed class PublishingDispatcher(
             return;
 
         var channel = target.Channel;
+        await db.Entry(channel).ReloadAsync(ct);
         var connector = connectors.FirstOrDefault(c => c.Kind == channel.Kind);
         if (!channel.IsEnabled || connector is null)
         {

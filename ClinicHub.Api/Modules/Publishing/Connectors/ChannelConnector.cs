@@ -59,6 +59,22 @@ public interface IChannelConnector
     Task<PublishResult> PublishAsync(ChannelContext channel, PublishRequest request, CancellationToken ct);
 }
 
+/// <summary>Статистика вышедшего поста. null в поле — площадка этого числа не отдаёт.</summary>
+public sealed record PostStats(int? Views, int? Likes, int? Reposts, int? Comments);
+
+/// <summary>
+/// Площадка, которая отдаёт статистику постов (ADR-0019): ВКонтакте — просмотры, отметки «Нравится», репосты, комментарии;
+/// MAX — просмотры. Telegram ботам статистику не отдаёт, поэтому его коннектор этот интерфейс не реализует.
+/// </summary>
+public interface IPostStatsSource
+{
+    ChannelKind Kind { get; }
+
+    /// <summary>Ключ — номер записи на площадке (PostTarget.ExternalId). Постов, которых площадка не вернула (удалены), в ответе нет.</summary>
+    Task<IReadOnlyDictionary<string, PostStats>> GetPostStatsAsync(
+        ChannelContext channel, IReadOnlyList<string> externalIds, CancellationToken ct);
+}
+
 /// <summary>HttpClient для площадок. С прокси (Telegram из России) — отдельный обработчик. Клиент освобождает вызывающий.</summary>
 public interface IPublishingHttp
 {

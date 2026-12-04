@@ -1,0 +1,258 @@
+@page "/admin/media-center/statistika"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@layout AdminLayout
+@using ClinicHub.Core.Dtos
+@using ClinicHub.Core.Media
+@inject MailingApi Api
+
+@* Статистика медиа-центра (ADR-0019). По каналу — плитка: подписчики сейчас, изменение за период и линия по дням;
+   у каждого канала своя шкала значений (в одном графике 900 подписчиков ВКонтакте сплющили бы 40 в MAX), но общая шкала дней.
+   Геометрию графика считает ClinicHub.Core/Media/TrendChart.cs. Каждое число графика есть и в таблице под ним. *@
+
+<PageTitle>Статистика — медиа-центр</PageTitle>
+
+<section class="stack-lg">
+    <div class="admin-head">
+        <h1 class="h2">Статистика</h1>
+        <div class="m-actions">
+            <a class="btn btn--outline" href="/admin/media-center">К публикациям</a>
+            <button type="button" class="btn btn--outline" disabled="@busy" @onclick="RefreshAsync">Обновить сейчас</button>
+        </div>
+    </div>
+
+    <div class="mc-filter" role="group" aria-label="Период">
+        @foreach (var d in Periods)
+        {
+            var value = d;
+            <button type="button" class="mc-filter__btn @(days == value ? "is-on" : "")" aria-pressed="@(days == value ? "true" : "false")"
+                    disabled="@busy" @onclick="() => SetDaysAsync(value)">@value дней</button>
+        }
+        @if (stats?.UpdatedAt is not null)
+        {
+            <span class="muted small">Обновлено @MailingText.When(stats.UpdatedAt)</span>
+        }
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="form-errors" role="alert">@error</div>
+    }
+
+    @if (stats?.Collecting == true && !busy)
+    {
+        <div class="notice" role="status">
+            Не все площадки успели ответить — сбор продолжается сам. Часть чисел ниже может быть прежней: обновите страницу через пару минут.
+        </div>
+    }
+
+    @if (stats is null)
+    {
+        @if (error is null)
+        {
+            <p class="muted">Загружаю…</p>
+        }
+    }
+    else
+    {
+        <div class="stack-lg mc-frame @(busy ? "is-stale" : "")">
+            @if (stats.Channels.Count == 0)
+            {
+                <div class="notice">
+                    Каналы ещё не подключены. <a href="/admin/media-center/kanaly">Подключите</a> сообщество ВКонтакте, Telegram-канал или канал MAX —
+                    с этого дня сервер начнёт раз в день записывать число подписчиков.
+                </div>
+            }
+
+            <div class="mc-tiles">
+                @foreach (var c in stats.Channels)
+                {
+                    var chart = TrendChart.Build(c.Points.Select(p => new TrendPoint(p.Day, p.Subscribers)).ToList(), stats.From, stats.To);
+                    <article class="card mc-tile">
+                        <div class="m-actions">
+                            <span class="m-chip m-chip--auto">@MediaText.Kind(c.Kind)</span>
+                            <h2 class="h3">@c.Title</h2>
+                            @if (!c.IsEnabled)
+                            {
+                                <span class="m-chip">Выключен</span>
+                            }
+                        </div>
+
+                        <div>
+                            <div class="mc-tile__label">Подписчики</div>
+                            <div class="mc-tile__value">@(c.Subscribers is { } now ? MediaText.Number(now) : "—")</div>
+                            <div class="mc-tile__delta">
+                                @if (c.Delta is { } delta && c.DeltaSince is { } since)
+                                {
+                                    <span aria-hidden="true">@(delta > 0 ? "▲" : delta < 0 ? "▼" : "•")</span>
+                                    <span>@(delta == 0 ? "без изменений" : MediaText.Signed(delta)) с @MediaText.Day(since)</span>
+                                }
+                                else if (c.Subscribers is not null)
+                                {
+                                    <span class="muted">Изменение появится со вторым днём наблюдений.</span>
+                                }
+                                else
+                                {
+                                    <span class="muted">Данных ещё нет: канал не подключён или сервер его пока не опросил.</span>
+                                }
+                            </div>
+                        </div>
+
+                        @if (chart is not null)
+                        {
+                            var last = chart.Marks[^1];
+                            <figure class="mc-chart-box">
+                                <figcaption class="muted small">Подписчики по дням, @MediaText.Day(stats.From) — @MediaText.Day(stats.To)</figcaption>
+                                <svg class="mc-chart" viewBox="0 0 @chart.Width @chart.Height" role="img"
+                                     aria-label="@($"{c.Title}: подписчики по дням с {MediaText.Day(chart.Marks[0].Day)} по {MediaText.Day(last.Day)}, от {MediaText.Number(chart.Marks.Min(m => m.Value))} до {MediaText.Number(chart.Marks.Max(m => m.Value))}. Все числа — в таблице ниже.")">
+                                    @* <text> в SVG пишем только внутри другого элемента: на уровне кода Razor считает <text> своим служебным тегом. *@
+                                    @foreach (var t in chart.Ticks)
+                                    {
+                                        <g>
+                                            <line class="mc-chart__grid" x1="@TrendChart.N(chart.PlotLeft)" x2="@TrendChart.N(chart.PlotRight)" y1="@TrendChart.N(t.Y)" y2="@TrendChart.N(t.Y)" />
+                                            <text class="mc-chart__tick" x="@TrendChart.N(chart.PlotLeft - 8)" y="@TrendChart.N(t.Y + 4)" text-anchor="end">@t.Label</text>
+                                        </g>
+                                    }
+                                    <text class="mc-chart__tick" x="@TrendChart.N(chart.PlotLeft)" y="@TrendChart.N(chart.Height - 8)" text-anchor="start">@MediaText.Day(stats.From)</text>
+                                    <text class="mc-chart__tick" x="@TrendChart.N(chart.PlotRight)" y="@TrendChart.N(chart.Height - 8)" text-anchor="end">@MediaText.Day(stats.To)</text>
+                                    <polyline class="mc-chart__line" points="@chart.Polyline" />
+                                    <circle class="mc-chart__end" cx="@TrendChart.N(last.X)" cy="@TrendChart.N(last.Y)" r="4" />
+                                    @foreach (var m in chart.Marks)
+                                    {
+                                        var flip = m.X > (chart.PlotLeft + chart.PlotRight) / 2;
+                                        <g class="mc-chart__pt">
+                                            <rect class="mc-chart__hit" x="@TrendChart.N(m.HitX)" y="0" width="@TrendChart.N(m.HitWidth)" height="@TrendChart.N(chart.PlotBottom)" />
+                                            <line class="mc-chart__cross" x1="@TrendChart.N(m.X)" x2="@TrendChart.N(m.X)" y1="@TrendChart.N(chart.PlotTop)" y2="@TrendChart.N(chart.PlotBottom)" />
+                                            <circle class="mc-chart__dot" cx="@TrendChart.N(m.X)" cy="@TrendChart.N(m.Y)" r="4" />
+                                            <text class="mc-chart__tip" x="@TrendChart.N(flip ? m.X + 4 : m.X - 4)" y="15" text-anchor="@(flip ? "end" : "start")"><tspan class="mc-chart__tip-value">@MediaText.Number(m.Value)</tspan> · @MediaText.Day(m.Day)</text>
+                                        </g>
+                                    }
+                                </svg>
+                                <details class="mc-chart__table">
+                                    <summary class="small">Таблицей</summary>
+                                    <div class="admin-table-wrap">
+                                        <table class="admin-table mc-table">
+                                            <thead><tr><th>День</th><th class="mc-num">Подписчики</th><th class="mc-num">За день</th></tr></thead>
+                                            <tbody>
+                                                @for (var i = chart.Marks.Count - 1; i >= 0; i--)
+                                                {
+                                                    var m = chart.Marks[i];
+                                                    <tr>
+                                                        <td>@MediaText.Day(m.Day)</td>
+                                                        <td class="mc-num">@MediaText.Number(m.Value)</td>
+                                                        <td class="mc-num">@(i > 0 ? MediaText.Signed(m.Value - chart.Marks[i - 1].Value) : "—")</td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </details>
+                            </figure>
+                        }
+                        else if (c.Subscribers is not null)
+                        {
+                            <p class="muted small" style="margin: 0">График появится, когда накопится хотя бы два дня: сервер записывает число подписчиков раз в день.</p>
+                        }
+
+                        <div class="muted small">
+                            Постов за период: @c.Posts@(c.Views is { } views ? $" · просмотров: {MediaText.Number(views)}" : "").
+                            @MediaText.StatsNote(c.Kind)
+                        </div>
+                    </article>
+                }
+            </div>
+
+            <div class="stack-sm">
+                <h2 class="h3">Посты за период</h2>
+                @if (stats.Posts.Count == 0)
+                {
+                    <p class="muted" style="margin: 0">За эти дни постов не выходило.</p>
+                }
+                else
+                {
+                    <div class="admin-table-wrap">
+                        <table class="admin-table mc-table">
+                            <thead>
+                                <tr>
+                                    <th>Вышел</th>
+                                    <th>Пост</th>
+                                    <th>Канал</th>
+                                    <th class="mc-num">Просмотры</th>
+                                    <th class="mc-num">Нравится</th>
+                                    <th class="mc-num">Репосты</th>
+                                    <th class="mc-num">Комментарии</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var p in stats.Posts)
+                                {
+                                    @for (var i = 0; i < p.Targets.Count; i++)
+                                    {
+                                        var t = p.Targets[i];
+                                        <tr class="@(i > 0 ? "mc-table__more" : "")">
+                                            @if (i == 0)
+                                            {
+                                                <td rowspan="@p.Targets.Count" class="mc-table__when">@MailingText.When(p.SentAt)</td>
+                                                <td rowspan="@p.Targets.Count" class="mc-table__text">@(p.Text.Length > 0 ? MediaText.Excerpt(p.Text, 140) : "Пост без текста")</td>
+                                            }
+                                            <td>
+                                                @if (t.Url is not null)
+                                                {
+                                                    <a href="@t.Url" target="_blank" rel="noopener">@t.ChannelTitle</a>
+                                                }
+                                                else
+                                                {
+                                                    @t.ChannelTitle
+                                                }
+                                                <span class="muted small"> · @MediaText.KindShort(t.Kind)</span>
+                                            </td>
+                                            <td class="mc-num">@MediaText.Stat(t.Views)</td>
+                                            <td class="mc-num">@MediaText.Stat(t.Likes)</td>
+                                            <td class="mc-num">@MediaText.Stat(t.Reposts)</td>
+                                            <td class="mc-num">@MediaText.Stat(t.Comments)</td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="muted small" style="margin: 0">
+                        Прочерк — площадка этого числа не отдаёт или сервер ещё не успел его спросить. Числа постов обновляются раз в три часа,
+                        пока посту меньше 30 дней.
+                    </p>
+                }
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private static readonly int[] Periods = [7, 30, 90];
+
+    private PublishingStatsDto? stats;
+    private int days = 30;
+    private bool busy;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync(() => Api.MediaStatsAsync(days));
+
+    private Task SetDaysAsync(int value)
+    {
+        if (value == days)
+            return Task.CompletedTask;
+        days = value;
+        return LoadAsync(() => Api.MediaStatsAsync(days));
+    }
+
+    private Task RefreshAsync() => LoadAsync(() => Api.RefreshMediaStatsAsync(days));
+
+    /// <summary>Пока идёт запрос, прежний отчёт остаётся на экране приглушённым — без мигания и прыжков вёрстки.</summary>
+    private async Task LoadAsync(Func<Task<PublishingStatsDto>> load)
+    {
+        busy = true;
+        error = null;
+        try { stats = await load(); }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}
