@@ -183,6 +183,8 @@ public sealed class PublishingStatsDto
     public DateOnly To { get; set; }
     /// <summary>Когда статистику собирали в последний раз (UTC).</summary>
     public DateTime? UpdatedAt { get; set; }
+    /// <summary>«Обновить сейчас» не дождалось конца сбора: часть чисел может быть прежней, сбор идёт в фоне.</summary>
+    public bool Collecting { get; set; }
     public List<ChannelStatsDto> Channels { get; set; } = new();
     public List<PostStatsRowDto> Posts { get; set; } = new();
 }

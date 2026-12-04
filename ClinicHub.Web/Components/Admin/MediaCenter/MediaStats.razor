@@ -39,6 +39,13 @@
         <div class="form-errors" role="alert">@error</div>
     }
 
+    @if (stats?.Collecting == true && !busy)
+    {
+        <div class="notice" role="status">
+            Не все площадки успели ответить — сбор продолжается сам. Часть чисел ниже может быть прежней: обновите страницу через пару минут.
+        </div>
+    }
+
     @if (stats is null)
     {
         @if (error is null)

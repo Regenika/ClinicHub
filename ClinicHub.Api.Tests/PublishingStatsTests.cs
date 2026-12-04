@@ -223,6 +223,59 @@ public class PublishingStatsTests
         Assert.Equal("NEW", secrets.Unprotect(channel.SecretProtected).Token);
     }
 
+    [Fact]
+    public async Task TokenRefreshedBeforeServerStopIsSaved()
+    {
+        var (db, secrets) = NewDb();
+        AddChannel(db, secrets, ChannelKind.Vk);
+        using var stop = new CancellationTokenSource();
+        var vk = new FakeConnector(ChannelKind.Vk) { NewToken = "NEW", StopOnCheck = stop };
+
+        // ВКонтакте уже выдал новый токен взамен одноразового, и тут сервер остановили.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Collector(db, secrets, new Clock(Start), vk).CollectAsync(force: true, stop.Token));
+
+        db.ChangeTracker.Clear();
+        Assert.Equal("NEW", secrets.Unprotect(db.Set<Channel>().Single().SecretProtected).Token);
+    }
+
+    [Fact]
+    public async Task ManualCheckKeepsRefreshedTokenEvenWhenInterrupted()
+    {
+        var (db, secrets) = NewDb();
+        var channel = AddChannel(db, secrets, ChannelKind.Vk);
+        using var stop = new CancellationTokenSource();
+        var vk = new FakeConnector(ChannelKind.Vk) { NewToken = "NEW", StopOnCheck = stop };
+
+        // «Проверить» в «Каналах»: страницу закрыли посреди проверки, а токен уже продлён.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            PublishingEndpoints.CheckAsync(channel, db, secrets, [vk], new ChannelGate(), new Clock(Start), stop.Token));
+
+        db.ChangeTracker.Clear();
+        Assert.Equal("NEW", secrets.Unprotect(db.Set<Channel>().Single().SecretProtected).Token);
+    }
+
+    [Fact]
+    public async Task ManualCheckReadsTokenRefreshedByNeighbour()
+    {
+        var options = new DbContextOptionsBuilder<ClinicHubDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var secrets = new ChannelSecretProtector(new EphemeralDataProtectionProvider());
+        using var db = new ClinicHubDbContext(options);
+        var channel = AddChannel(db, secrets, ChannelKind.Vk);
+        // Канал уже загружен запросом панели, а сбор статистики тем временем продлил токен и записал его в базу.
+        using (var neighbour = new ClinicHubDbContext(options))
+        {
+            neighbour.Set<Channel>().Single().SecretProtected = secrets.Protect(new ChannelSecret { Token = "FRESH" });
+            neighbour.SaveChanges();
+        }
+        var vk = new FakeConnector(ChannelKind.Vk);
+
+        await PublishingEndpoints.CheckAsync(channel, db, secrets, [vk], new ChannelGate(), new Clock(Start), CancellationToken.None);
+
+        Assert.Equal("FRESH", vk.SeenToken); // проверка шла со свежим токеном, а не с тем, что был в памяти
+        Assert.True(channel.CheckOk);
+    }
+
     // ── очередь к каналу и «Обновить сейчас» ────────────────────────────────
 
     [Fact]
@@ -265,6 +318,23 @@ public class PublishingStatsTests
         Assert.True(await signal.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None));
         signal.Begin().TrySetResult();
         await second.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task RefreshStopsWaitingWhenPlatformsAreSlow()
+    {
+        var signal = new PublishingStatsSignal();
+        // Сбор не успел — панель не ждёт вечно и узнаёт, что он ещё идёт.
+        Assert.False(await signal.RequestAndWaitAsync(TimeSpan.FromMilliseconds(20), CancellationToken.None));
+
+        // Сама просьба при этом не потерялась.
+        Assert.True(await signal.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None));
+        var run = signal.Begin();
+        var patient = signal.RequestAndWaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None); // это уже к следующему сбору
+        run.TrySetResult();
+        Assert.True(await signal.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None));
+        signal.Begin().TrySetResult();
+        Assert.True(await patient);
     }
 
     // ── отчёт ─────────────────────────────────────────────────────────────────
@@ -384,14 +454,23 @@ public class PublishingStatsTests
         public int Checks { get; private set; }
         public PublishException? CheckError { get; init; }
         public string? NewToken { get; init; }
+        /// <summary>Проверку обрывают сразу после продления токена: сервер остановили или страницу закрыли.</summary>
+        public CancellationTokenSource? StopOnCheck { get; init; }
+        public string? SeenToken { get; private set; }
         public Dictionary<string, PostStats> Stats { get; } = new();
         public List<string[]> StatCalls { get; } = new();
 
         public Task<ChannelInfo> CheckAsync(ChannelContext channel, CancellationToken ct)
         {
             Checks++;
+            SeenToken = channel.Secret.Token;
             if (NewToken is not null)
                 channel.UpdateSecret(channel.Secret with { Token = NewToken });
+            if (StopOnCheck is not null)
+            {
+                StopOnCheck.Cancel();
+                ct.ThrowIfCancellationRequested();
+            }
             if (CheckError is not null)
                 throw CheckError;
             return Task.FromResult(new ChannelInfo("Регеника", Subscribers, null));

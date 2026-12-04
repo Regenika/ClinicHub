@@ -65,8 +65,11 @@ public static class PublishingEndpoints
     }
 
     private static async Task<IResult> UpdateChannel(int id, ChannelInputDto dto, ClinicHubDbContext db, ChannelSecretProtector secrets,
-        CancellationToken ct)
+        ChannelGate gate, CancellationToken ct)
     {
+        // Под очередью канала (см. ChannelGate): иначе правка запишет токен, прочитанный до того, как его продлил
+        // сбор статистики или публикация, — и сообщество ВКонтакте пришлось бы подключать заново.
+        using var turn = await gate.EnterAsync(id, ct);
         var channel = await db.Set<Channel>().FirstOrDefaultAsync(c => c.Id == id, ct);
         if (channel is null)
             return Results.NotFound();
@@ -78,8 +81,9 @@ public static class PublishingEndpoints
         return Results.Ok(ToDto(channel, secrets));
     }
 
-    private static async Task<IResult> DeleteChannel(int id, ClinicHubDbContext db, CancellationToken ct)
+    private static async Task<IResult> DeleteChannel(int id, ClinicHubDbContext db, ChannelGate gate, CancellationToken ct)
     {
+        using var turn = await gate.EnterAsync(id, ct); // не удаляем канал, пока с ним работает сбор или проверка
         var channel = await db.Set<Channel>().FirstOrDefaultAsync(c => c.Id == id, ct);
         if (channel is null)
             return Results.NotFound();
@@ -101,7 +105,7 @@ public static class PublishingEndpoints
     }
 
     /// <summary>Проверить канал на площадке и запомнить название, число подписчиков и ссылку.</summary>
-    internal static async Task CheckAsync(Channel channel, ClinicHubDbContext db, ChannelSecretProtector secrets,
+    public static async Task CheckAsync(Channel channel, ClinicHubDbContext db, ChannelSecretProtector secrets,
         IEnumerable<IChannelConnector> connectors, ChannelGate gate, TimeProvider time, CancellationToken ct)
     {
         // С каналом одновременно работает кто-то один (см. ChannelGate); токен мог только что продлить сосед.
@@ -127,12 +131,14 @@ public static class PublishingEndpoints
             channel.CheckOk = false;
             channel.CheckMessage = Cut(ex.Message, 500);
         }
-        if (context is { SecretChanged: true })
+        finally
         {
-            channel.SecretProtected = secrets.Protect(context.Secret);
-            channel.TokenExpiresAt = context.Secret.ExpiresAt;
+            // Сохраняем в любом случае, даже если проверку оборвали (закрыли страницу, остановили сервер):
+            // ВКонтакте мог уже выдать новый токен взамен одноразового, и потерять его нельзя.
+            if (context is not null)
+                secrets.SaveIfChanged(channel, context);
+            await db.SaveChangesAsync(CancellationToken.None);
         }
-        await db.SaveChangesAsync(ct);
     }
 
     private static string? Apply(Channel channel, ChannelInputDto dto, ChannelSecretProtector secrets, bool isNew)
@@ -249,8 +255,9 @@ public static class PublishingEndpoints
                 ["state"] = session.State,
             }, ct);
 
-            using var turn = await gate.EnterAsync(channel.Id, ct);
-            await db.Entry(channel).ReloadAsync(ct);
+            // Код входа уже обменян на токены, а он одноразовый: дальше не прерываемся, даже если страницу закрыли.
+            using var turn = await gate.EnterAsync(channel.Id, CancellationToken.None);
+            await db.Entry(channel).ReloadAsync(CancellationToken.None);
             var old = secrets.Unprotect(channel.SecretProtected);
             var secret = old with
             {
@@ -262,7 +269,7 @@ public static class PublishingEndpoints
             };
             channel.SecretProtected = secrets.Protect(secret);
             channel.TokenExpiresAt = secret.ExpiresAt;
-            await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(CancellationToken.None);
         }
         catch (PublishException ex)
         {
@@ -400,14 +407,15 @@ public static class PublishingEndpoints
     /// <summary>
     /// «Обновить сейчас»: просим фоновую задачу опросить площадки немедленно и ждём её не дольше <see cref="RefreshWait"/>.
     /// Площадки опрашивает не этот запрос: если панель закроют на полпути, продление токена ВКонтакте не потеряется.
-    /// Не успела — отдаём то, что есть; сбор закончится сам.
+    /// Не успела — отдаём то, что есть, с пометкой <see cref="PublishingStatsDto.Collecting"/>; сбор закончится сам.
     /// </summary>
     private static async Task<IResult> RefreshStats(int? days, ClinicHubDbContext db, PublishingStatsSignal signal,
         IEnumerable<IChannelConnector> connectors, TimeProvider time, CancellationToken ct)
     {
-        await Task.WhenAny(signal.RequestAsync(), Task.Delay(RefreshWait, ct));
-        ct.ThrowIfCancellationRequested();
-        return Results.Ok(await LoadStatsAsync(db, connectors, time, PublishingStatsBuilder.NormalizeDays(days), ct));
+        var finished = await signal.RequestAndWaitAsync(RefreshWait, ct);
+        var report = await LoadStatsAsync(db, connectors, time, PublishingStatsBuilder.NormalizeDays(days), ct);
+        report.Collecting = !finished;
+        return Results.Ok(report);
     }
 
     private static readonly TimeSpan RefreshWait = TimeSpan.FromSeconds(45);

@@ -54,6 +54,19 @@ public sealed class PublishingStatsSignal
         }
     }
 
+    /// <summary>
+    /// Попросить сбор и подождать его не дольше wait. false — не дождались: площадки отвечают медленно, сбор ещё идёт.
+    /// </summary>
+    public async Task<bool> RequestAndWaitAsync(TimeSpan wait, CancellationToken ct)
+    {
+        var finished = RequestAsync();
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var first = await Task.WhenAny(finished, Task.Delay(wait, timer.Token));
+        timer.Cancel(); // таймер больше не нужен
+        ct.ThrowIfCancellationRequested();
+        return first == finished;
+    }
+
     /// <summary>Фоновая задача ждёт просьбы, но не дольше timeout. true — попросили.</summary>
     public async Task<bool> WaitAsync(TimeSpan timeout, CancellationToken ct)
     {
