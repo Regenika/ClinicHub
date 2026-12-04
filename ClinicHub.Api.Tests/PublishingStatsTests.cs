@@ -223,6 +223,50 @@ public class PublishingStatsTests
         Assert.Equal("NEW", secrets.Unprotect(channel.SecretProtected).Token);
     }
 
+    // ── очередь к каналу и «Обновить сейчас» ────────────────────────────────
+
+    [Fact]
+    public async Task OnlyOneWorkerTalksToChannelAtATime()
+    {
+        var gate = new ChannelGate();
+        var first = await gate.EnterAsync(1, CancellationToken.None);
+        var otherChannel = await gate.EnterAsync(2, CancellationToken.None); // другой канал не ждёт
+
+        var second = gate.EnterAsync(1, CancellationToken.None);
+        Assert.False(second.IsCompleted);
+
+        first.Dispose();
+        first.Dispose(); // повторное освобождение не пускает двоих
+        var turn = await second.WaitAsync(TimeSpan.FromSeconds(5));
+        var third = gate.EnterAsync(1, CancellationToken.None);
+        Assert.False(third.IsCompleted);
+
+        turn.Dispose();
+        (await third.WaitAsync(TimeSpan.FromSeconds(5))).Dispose();
+        otherChannel.Dispose();
+    }
+
+    [Fact]
+    public async Task RefreshRequestWakesCollectorAndWaitsForItsRun()
+    {
+        var signal = new PublishingStatsSignal();
+        Assert.False(await signal.WaitAsync(TimeSpan.FromMilliseconds(20), CancellationToken.None)); // никто не просил
+
+        var first = signal.RequestAsync();
+        Assert.True(await signal.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None));
+        var run = signal.Begin();
+        var second = signal.RequestAsync(); // пришла во время сбора — относится уже к следующему
+        Assert.False(first.IsCompleted);
+
+        run.TrySetResult();
+        await first.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(second.IsCompleted);
+
+        Assert.True(await signal.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None));
+        signal.Begin().TrySetResult();
+        await second.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
     // ── отчёт ─────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -294,7 +338,7 @@ public class PublishingStatsTests
 
     private static PublishingStatsCollector Collector(ClinicHubDbContext db, ChannelSecretProtector secrets, Clock clock,
         params IChannelConnector[] connectors) =>
-        new(db, connectors, secrets, clock, NullLogger<PublishingStatsCollector>.Instance);
+        new(db, connectors, secrets, new ChannelGate(), clock, NullLogger<PublishingStatsCollector>.Instance);
 
     private static Channel AddChannel(ClinicHubDbContext db, ChannelSecretProtector secrets, ChannelKind kind)
     {

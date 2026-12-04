@@ -91,19 +91,22 @@ public static class PublishingEndpoints
     }
 
     private static async Task<IResult> CheckChannel(int id, ClinicHubDbContext db, ChannelSecretProtector secrets,
-        IEnumerable<IChannelConnector> connectors, TimeProvider time, CancellationToken ct)
+        IEnumerable<IChannelConnector> connectors, ChannelGate gate, TimeProvider time, CancellationToken ct)
     {
         var channel = await db.Set<Channel>().FirstOrDefaultAsync(c => c.Id == id, ct);
         if (channel is null)
             return Results.NotFound();
-        await CheckAsync(channel, db, secrets, connectors, time, ct);
+        await CheckAsync(channel, db, secrets, connectors, gate, time, ct);
         return Results.Ok(ToDto(channel, secrets));
     }
 
     /// <summary>Проверить канал на площадке и запомнить название, число подписчиков и ссылку.</summary>
     internal static async Task CheckAsync(Channel channel, ClinicHubDbContext db, ChannelSecretProtector secrets,
-        IEnumerable<IChannelConnector> connectors, TimeProvider time, CancellationToken ct)
+        IEnumerable<IChannelConnector> connectors, ChannelGate gate, TimeProvider time, CancellationToken ct)
     {
+        // С каналом одновременно работает кто-то один (см. ChannelGate); токен мог только что продлить сосед.
+        using var turn = await gate.EnterAsync(channel.Id, ct);
+        await db.Entry(channel).ReloadAsync(ct);
         channel.CheckedAt = time.GetUtcNow().UtcDateTime;
         var connector = connectors.FirstOrDefault(c => c.Kind == channel.Kind);
         ChannelContext? context = null;
@@ -219,7 +222,8 @@ public static class PublishingEndpoints
     }
 
     private static async Task<IResult> VkComplete(int id, VkAuthCompleteDto dto, ClinicHubDbContext db, VkAuthSessions sessions,
-        ChannelSecretProtector secrets, IPublishingHttp http, IEnumerable<IChannelConnector> connectors, TimeProvider time, CancellationToken ct)
+        ChannelSecretProtector secrets, IPublishingHttp http, IEnumerable<IChannelConnector> connectors, ChannelGate gate,
+        TimeProvider time, CancellationToken ct)
     {
         var channel = await db.Set<Channel>().FirstOrDefaultAsync(c => c.Id == id, ct);
         if (channel is null)
@@ -245,6 +249,8 @@ public static class PublishingEndpoints
                 ["state"] = session.State,
             }, ct);
 
+            using var turn = await gate.EnterAsync(channel.Id, ct);
+            await db.Entry(channel).ReloadAsync(ct);
             var old = secrets.Unprotect(channel.SecretProtected);
             var secret = old with
             {
@@ -267,7 +273,7 @@ public static class PublishingEndpoints
             return Results.Problem(ex.Message, statusCode: 400);
         }
 
-        await CheckAsync(channel, db, secrets, connectors, time, ct);
+        await CheckAsync(channel, db, secrets, connectors, gate, time, ct);
         return Results.Ok(ToDto(channel, secrets));
     }
 
@@ -391,13 +397,20 @@ public static class PublishingEndpoints
         TimeProvider time, CancellationToken ct) =>
         Results.Ok(await LoadStatsAsync(db, connectors, time, PublishingStatsBuilder.NormalizeDays(days), ct));
 
-    /// <summary>«Обновить сейчас»: опросить площадки немедленно и вернуть свежий отчёт.</summary>
-    private static async Task<IResult> RefreshStats(int? days, ClinicHubDbContext db, PublishingStatsCollector collector,
+    /// <summary>
+    /// «Обновить сейчас»: просим фоновую задачу опросить площадки немедленно и ждём её не дольше <see cref="RefreshWait"/>.
+    /// Площадки опрашивает не этот запрос: если панель закроют на полпути, продление токена ВКонтакте не потеряется.
+    /// Не успела — отдаём то, что есть; сбор закончится сам.
+    /// </summary>
+    private static async Task<IResult> RefreshStats(int? days, ClinicHubDbContext db, PublishingStatsSignal signal,
         IEnumerable<IChannelConnector> connectors, TimeProvider time, CancellationToken ct)
     {
-        await collector.CollectAsync(force: true, ct);
+        await Task.WhenAny(signal.RequestAsync(), Task.Delay(RefreshWait, ct));
+        ct.ThrowIfCancellationRequested();
         return Results.Ok(await LoadStatsAsync(db, connectors, time, PublishingStatsBuilder.NormalizeDays(days), ct));
     }
+
+    private static readonly TimeSpan RefreshWait = TimeSpan.FromSeconds(45);
 
     private static async Task<PublishingStatsDto> LoadStatsAsync(ClinicHubDbContext db, IEnumerable<IChannelConnector> connectors,
         TimeProvider time, int days, CancellationToken ct)

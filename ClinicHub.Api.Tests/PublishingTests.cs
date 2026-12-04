@@ -466,7 +466,7 @@ public class PublishingTests
     private static PostTarget Target(ClinicHubDbContext db, int postId) => db.Set<PostTarget>().Single(t => t.PostId == postId);
 
     private static PublishingDispatcher Dispatcher(ClinicHubDbContext db, ChannelSecretProtector secrets, IChannelConnector connector) =>
-        new(db, [connector], secrets, Time, NullLogger<PublishingDispatcher>.Instance);
+        new(db, [connector], secrets, new ChannelGate(), Time, NullLogger<PublishingDispatcher>.Instance);
 
     private sealed class ManualTime(DateTimeOffset now) : TimeProvider
     {

@@ -255,7 +255,9 @@ public sealed class VkConnector(IPublishingHttp http, TimeProvider time) : IChan
                 ["client_id"] = secret.ClientId!,
                 ["device_id"] = secret.DeviceId!,
                 ["state"] = VkId.RandomString(16),
-            }, ct);
+                // Продление не обрываем на полпути (остановка сервера, закрытая страница): refresh-токен одноразовый,
+                // и если ответ с новым потеряется, сообщество придётся подключать заново. Запрос ограничен временем самого клиента.
+            }, CancellationToken.None);
             channel.UpdateSecret(secret with
             {
                 Token = tokens.AccessToken,

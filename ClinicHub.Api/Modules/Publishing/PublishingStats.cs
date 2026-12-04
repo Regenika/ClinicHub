@@ -17,6 +17,7 @@ public sealed class PublishingStatsCollector(
     ClinicHubDbContext db,
     IEnumerable<IChannelConnector> connectors,
     ChannelSecretProtector secrets,
+    ChannelGate gate,
     TimeProvider time,
     ILogger<PublishingStatsCollector> logger)
 {
@@ -30,8 +31,8 @@ public sealed class PublishingStatsCollector(
 
     private const int PostBatch = 200;
 
-    /// <summary>Фоновый сбор и кнопка «Обновить сейчас» не должны идти одновременно: иначе два снимка за один день.</summary>
-    private static readonly SemaphoreSlim Gate = new(1, 1);
+    /// <summary>Два сбора одновременно не идут: иначе два снимка за один день.</summary>
+    private static readonly SemaphoreSlim Running = new(1, 1);
 
     /// <summary>
     /// Собрать то, чему пришло время; force — всё сразу (кнопка «Обновить сейчас»). Возвращает число опрошенных каналов.
@@ -39,7 +40,7 @@ public sealed class PublishingStatsCollector(
     /// </summary>
     public async Task<int> CollectAsync(bool force, CancellationToken ct)
     {
-        await Gate.WaitAsync(ct);
+        await Running.WaitAsync(ct);
         try
         {
             var channels = await db.Set<Channel>().Where(c => c.IsEnabled).OrderBy(c => c.Id).ToListAsync(ct);
@@ -47,36 +48,45 @@ public sealed class PublishingStatsCollector(
             foreach (var channel in channels)
             {
                 ct.ThrowIfCancellationRequested();
+                // С каналом одновременно работает кто-то один (см. ChannelGate); публикация могла только что продлить токен.
+                using var turn = await gate.EnterAsync(channel.Id, ct);
                 try
                 {
-                    if (await CollectChannelAsync(channel, force, ct))
+                    await db.Entry(channel).ReloadAsync(ct);
+                    if (db.Entry(channel).State != EntityState.Detached && channel.IsEnabled
+                        && await CollectChannelAsync(channel, force, ct))
                         asked++;
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
+                    await SaveAsync(channel); // сервер останавливается — продлённый токен всё равно не теряем
                     throw;
                 }
                 catch (Exception ex)
                 {
                     logger.LogWarning("Медиа-центр: статистика канала «{Channel}» не собрана: {Error}", channel.Title, ex.Message);
                 }
-
-                try
-                {
-                    // Сохраняем по каналу: и то, что успели собрать, и продлённый токен.
-                    await db.SaveChangesAsync(CancellationToken.None);
-                }
-                catch (DbUpdateException ex)
-                {
-                    logger.LogError(ex, "Медиа-центр: статистика канала «{Channel}» не сохранена: {Error}", channel.Title, ex.Message);
-                    db.ChangeTracker.Clear();
-                }
+                await SaveAsync(channel);
             }
             return asked;
         }
         finally
         {
-            Gate.Release();
+            Running.Release();
+        }
+    }
+
+    /// <summary>Сохраняем по каналу: и то, что успели собрать, и продлённый токен.</summary>
+    private async Task SaveAsync(Channel channel)
+    {
+        try
+        {
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException ex)
+        {
+            logger.LogError(ex, "Медиа-центр: статистика канала «{Channel}» не сохранена: {Error}", channel.Title, ex.Message);
+            db.ChangeTracker.Clear();
         }
     }
 
@@ -187,7 +197,8 @@ public sealed class PublishingStatsCollector(
 
 /// <summary>Фоновый сбор статистики: раз в полчаса смотрит, чему пришло время (сам сбор — раз в 3–6 часов).</summary>
 public sealed class PublishingStatsWorker(
-    IServiceScopeFactory scopes, DatabaseReadiness database, ILogger<PublishingStatsWorker> logger) : BackgroundService
+    IServiceScopeFactory scopes, DatabaseReadiness database, PublishingStatsSignal signal,
+    ILogger<PublishingStatsWorker> logger) : BackgroundService
 {
     private static readonly TimeSpan FirstDelay = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(30);
@@ -196,16 +207,20 @@ public sealed class PublishingStatsWorker(
     {
         if (!await database.WaitAsync(ct))
             return;
-        try { await Task.Delay(FirstDelay, ct); }
+
+        bool forced;
+        try { forced = await signal.WaitAsync(FirstDelay, ct); }
         catch (OperationCanceledException) { return; }
 
         string? lastError = null;
         while (!ct.IsCancellationRequested)
         {
+            // forced — нажали «Обновить сейчас»: собираем всё и сообщаем ждущим, когда закончили.
+            var waiting = forced ? signal.Begin() : null;
             try
             {
                 using var scope = scopes.CreateScope();
-                await scope.ServiceProvider.GetRequiredService<PublishingStatsCollector>().CollectAsync(force: false, ct);
+                await scope.ServiceProvider.GetRequiredService<PublishingStatsCollector>().CollectAsync(forced, ct);
                 lastError = null;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -219,8 +234,12 @@ public sealed class PublishingStatsWorker(
                     logger.LogError(ex, "ОШИБКА сбора статистики медиа-центра: {Error}", ex.Message);
                 lastError = ex.Message;
             }
+            finally
+            {
+                waiting?.TrySetResult();
+            }
 
-            try { await Task.Delay(Interval, ct); }
+            try { forced = await signal.WaitAsync(Interval, ct); }
             catch (OperationCanceledException) { break; }
         }
     }
