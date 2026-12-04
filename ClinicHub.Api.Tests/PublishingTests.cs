@@ -194,7 +194,7 @@ public class PublishingTests
     {
         async Task<PublishException> Fail(int code)
         {
-            var http = new FakeHttp((_, _) => FakeHttp.Json($$"""{"error":{"error_code":{{code}},"error_msg":"test"}}"""));
+            var http = new FakeHttp((_, _) => FakeHttp.Json($$$"""{"error":{"error_code":{{{code}}},"error_msg":"test"}}"""));
             return await Assert.ThrowsAsync<PublishException>(() => new VkConnector(http, Time) { Throttle = TimeSpan.Zero }
                 .PublishAsync(Context(ChannelKind.Vk, "123", "t"), Request("x"), CancellationToken.None));
         }
