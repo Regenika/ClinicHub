@@ -488,3 +488,40 @@ input[type=search], input[type=date], input[type=time], input[type=datetime-loca
 .mc-photo figcaption { margin-top: 4px; font-size: 12px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-photo__remove { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(24, 33, 30, .72); color: #fff; font-size: 14px; line-height: 28px; cursor: pointer; }
 .mc-photo__remove:hover { background: var(--danger); }
+
+/* Медиа-центр, статистика (ADR-0019). Цвет линии — насыщенный оттенок фирменного зелёного: сам --accent для графика
+   слишком серый (проверено скриптом палитры: насыщенность ниже порога), а #178567 проходит и на белом, и на --surface-soft. */
+.mc-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mc-filter__btn { padding: 7px 16px; border: 1px solid var(--line-outline); border-radius: var(--pill); background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+.mc-filter__btn:hover:not(:disabled) { border-color: var(--accent); }
+.mc-filter__btn.is-on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 500; }
+.mc-filter__btn:disabled { cursor: default; }
+.mc-frame { transition: opacity .15s; }
+.mc-frame.is-stale { opacity: .55; }
+.mc-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 440px)); gap: 16px; align-items: start; }
+.mc-tile { display: grid; gap: 14px; min-width: 0; }
+.mc-tile__label { font-size: 14px; color: var(--ink-muted); }
+.mc-tile__value { font-size: 40px; font-weight: 600; line-height: 1.1; }
+.mc-tile__delta { display: flex; gap: 6px; align-items: baseline; font-size: 15px; color: var(--ink-muted-strong); }
+.mc-chart-box { margin: 0; display: grid; gap: 6px; min-width: 0; }
+.mc-chart {
+    --chart-series: #178567;
+    --chart-grid: var(--line);
+    --chart-ink: var(--ink-muted);
+    display: block; width: 100%; height: auto; overflow: visible;
+}
+.mc-chart__grid { stroke: var(--chart-grid); stroke-width: 1; shape-rendering: crispEdges; }
+.mc-chart__tick { fill: var(--chart-ink); font-size: 12px; font-variant-numeric: tabular-nums; }
+.mc-chart__line { fill: none; stroke: var(--chart-series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.mc-chart__end, .mc-chart__dot { fill: var(--chart-series); stroke: var(--surface); stroke-width: 2; }
+.mc-chart__hit { fill: transparent; pointer-events: all; }
+.mc-chart__cross { stroke: var(--ink-muted); stroke-width: 1; shape-rendering: crispEdges; }
+.mc-chart__tip { fill: var(--ink-muted-strong); font-size: 13px; }
+.mc-chart__tip-value { fill: var(--ink); font-weight: 600; }
+.mc-chart__cross, .mc-chart__dot, .mc-chart__tip { opacity: 0; pointer-events: none; }
+.mc-chart__pt:hover .mc-chart__cross, .mc-chart__pt:hover .mc-chart__dot, .mc-chart__pt:hover .mc-chart__tip { opacity: 1; }
+.mc-chart__table summary { cursor: pointer; color: var(--accent); }
+.mc-chart__table[open] summary { margin-bottom: 8px; }
+.mc-table .mc-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mc-table__when { white-space: nowrap; }
+.mc-table__text { min-width: 220px; max-width: 420px; }

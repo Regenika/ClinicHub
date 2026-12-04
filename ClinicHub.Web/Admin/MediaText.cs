@@ -1,5 +1,6 @@
 using ClinicHub.Core.Dtos;
 using ClinicHub.Core.Media;
+using ClinicHub.Web.Booking;
 
 namespace ClinicHub.Web.Admin;
 
@@ -77,6 +78,38 @@ public static class MediaText
     {
         var t = text.Trim();
         return t.Length <= max ? t : t[..max].TrimEnd() + "…";
+    }
+
+    /// <summary>День для подписи на графике и в таблице: «3 дек».</summary>
+    public static string Day(DateOnly day) => day.ToString("d MMM", ClinicTime.Ru).TrimEnd('.');
+
+    /// <summary>Изменение со знаком: «+12», «−3», «0». Минус — типографский, чтобы не терялся рядом с цифрой.</summary>
+    public static string Signed(int delta) => delta > 0 ? "+" + Number(delta) : delta < 0 ? "−" + Number(-delta) : "0";
+
+    public static string Number(long value) =>
+        value.ToString("#,0", System.Globalization.CultureInfo.InvariantCulture).Replace(',', '\u00A0');
+
+    /// <summary>Число статистики или прочерк, если площадка его не отдаёт.</summary>
+    public static string Stat(int? value) => value is { } v ? Number(v) : "—";
+
+    /// <summary>Какие числа постов отдаёт площадка — подсказка под карточкой канала.</summary>
+    public static string StatsNote(ChannelKind kind) => kind switch
+    {
+        ChannelKind.Vk => "ВКонтакте отдаёт просмотры, отметки «Нравится», репосты и комментарии.",
+        ChannelKind.Telegram => "Telegram не показывает ботам просмотры и реакции — только число подписчиков.",
+        ChannelKind.Max => "MAX отдаёт только просмотры постов.",
+        _ => "",
+    };
+
+    /// <summary>Строка чисел у вышедшего поста в журнале: «просмотров: 120 · нравится: 8». null — чисел ещё нет.</summary>
+    public static string? StatsLine(PostTargetDto target)
+    {
+        var parts = new List<string>();
+        if (target.Views is { } views) parts.Add("просмотров: " + Number(views));
+        if (target.Likes is { } likes) parts.Add("нравится: " + Number(likes));
+        if (target.Reposts is { } reposts) parts.Add("репостов: " + Number(reposts));
+        if (target.Comments is { } comments) parts.Add("комментариев: " + Number(comments));
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
 
     public static string Members(int? count) => count switch

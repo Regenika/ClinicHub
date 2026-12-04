@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ClinicHub.Api.Modules.Publishing.Connectors;
 using ClinicHub.Api.Services;
 using Microsoft.AspNetCore.DataProtection;
 
@@ -46,6 +47,15 @@ public sealed class ChannelSecretProtector(IDataProtectionProvider provider)
     }
 
     public string Protect(ChannelSecret secret) => _protector.Protect(JsonSerializer.Serialize(secret));
+
+    /// <summary>Коннектор обновил секрет (ВКонтакте продлил токен) — зашифровать и положить в канал. Сохраняет вызывающий.</summary>
+    public void SaveIfChanged(Channel channel, ChannelContext context)
+    {
+        if (!context.SecretChanged)
+            return;
+        channel.SecretProtected = Protect(context.Secret);
+        channel.TokenExpiresAt = context.Secret.ExpiresAt;
+    }
 
     /// <summary>Пустое значение — пустой секрет. Повреждённое или зашифрованное чужими ключами — понятная ошибка.</summary>
     public ChannelSecret Unprotect(string? value)

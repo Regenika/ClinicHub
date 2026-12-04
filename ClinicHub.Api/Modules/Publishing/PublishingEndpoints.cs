@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Claims;
 using ClinicHub.Api.Data;
 using ClinicHub.Api.Modules.Publishing.Connectors;
+using ClinicHub.Api.Modules.Shared;
 using ClinicHub.Core.Dtos;
 using ClinicHub.Core.Media;
 using Microsoft.AspNetCore.Authorization;
@@ -38,6 +39,9 @@ public static class PublishingEndpoints
         group.MapDelete("/posts/{id:int}", DeletePost);
         group.MapPost("/targets/{id:int}/retry", RetryTarget);
         group.MapPost("/targets/{id:int}/cancel", CancelTarget);
+
+        group.MapGet("/stats", GetStats);
+        group.MapPost("/stats/refresh", RefreshStats);
         return app;
     }
 
@@ -369,11 +373,69 @@ public static class PublishingEndpoints
                     SentAt = t.SentAt,
                     Url = t.Url,
                     Error = t.Error,
+                    Views = t.Views,
+                    Likes = t.Likes,
+                    Reposts = t.Reposts,
+                    Comments = t.Comments,
+                    StatsAt = t.StatsAt,
                 },
             })
             .ToListAsync(ct);
         foreach (var post in posts)
             post.Targets = targets.Where(t => t.PostId == post.Id).Select(t => t.Dto).ToList();
+    }
+
+    // ── статистика (ADR-0019) ─────────────────────────────────────────────────
+
+    private static async Task<IResult> GetStats(int? days, ClinicHubDbContext db, IEnumerable<IChannelConnector> connectors,
+        TimeProvider time, CancellationToken ct) =>
+        Results.Ok(await LoadStatsAsync(db, connectors, time, PublishingStatsBuilder.NormalizeDays(days), ct));
+
+    /// <summary>«Обновить сейчас»: опросить площадки немедленно и вернуть свежий отчёт.</summary>
+    private static async Task<IResult> RefreshStats(int? days, ClinicHubDbContext db, PublishingStatsCollector collector,
+        IEnumerable<IChannelConnector> connectors, TimeProvider time, CancellationToken ct)
+    {
+        await collector.CollectAsync(force: true, ct);
+        return Results.Ok(await LoadStatsAsync(db, connectors, time, PublishingStatsBuilder.NormalizeDays(days), ct));
+    }
+
+    private static async Task<PublishingStatsDto> LoadStatsAsync(ClinicHubDbContext db, IEnumerable<IChannelConnector> connectors,
+        TimeProvider time, int days, CancellationToken ct)
+    {
+        var today = MoscowTime.Date(time.GetUtcNow().UtcDateTime);
+        var from = today.AddDays(-(days - 1));
+        var fromUtc = MoscowTime.DayRangeUtc(from).FromUtc;
+
+        var channels = await db.Set<Channel>().AsNoTracking().OrderBy(c => c.Kind).ThenBy(c => c.Title).ToListAsync(ct);
+        var stats = await db.Set<ChannelStat>().AsNoTracking().Where(s => s.Day >= from).ToListAsync(ct);
+        var sent = await db.Set<PostTarget>().AsNoTracking()
+            .Where(t => t.Status == PostTargetStatus.Sent && t.SentAt >= fromUtc)
+            .Select(t => new
+            {
+                t.PostId,
+                t.Post.Text,
+                Dto = new PostTargetDto
+                {
+                    Id = t.Id,
+                    ChannelId = t.ChannelId,
+                    Kind = t.Channel.Kind,
+                    ChannelTitle = t.Channel.Title,
+                    Status = t.Status,
+                    Attempts = t.Attempts,
+                    SentAt = t.SentAt,
+                    Url = t.Url,
+                    Views = t.Views,
+                    Likes = t.Likes,
+                    Reposts = t.Reposts,
+                    Comments = t.Comments,
+                    StatsAt = t.StatsAt,
+                },
+            })
+            .ToListAsync(ct);
+
+        var viewKinds = connectors.OfType<IPostStatsSource>().Select(s => s.Kind).ToHashSet();
+        return PublishingStatsBuilder.Build(channels, stats,
+            sent.Select(r => new SentTargetRow(r.PostId, r.Text, r.Dto)).ToList(), viewKinds, days, today);
     }
 
     private static async Task<IResult> CreatePost(PostInputDto dto, ClinicHubDbContext db, ClaimsPrincipal user, TimeProvider time,

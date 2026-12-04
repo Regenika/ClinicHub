@@ -74,4 +74,28 @@ public sealed class PostTarget
     public string? ExternalId { get; set; }
     public string? Url { get; set; }
     public string? Error { get; set; }
+
+    // Статистика вышедшего поста (ADR-0019): последние значения с площадки. null — площадка этого не отдаёт
+    // (Telegram ботам — ничего, MAX — только просмотры) или данные ещё не собраны.
+    public int? Views { get; set; }
+    public int? Likes { get; set; }
+    public int? Reposts { get; set; }
+    public int? Comments { get; set; }
+    /// <summary>Когда статистику спрашивали в последний раз (UTC), даже если площадка ничего не вернула.</summary>
+    public DateTime? StatsAt { get; set; }
+}
+
+/// <summary>
+/// Снимок числа подписчиков канала за день (ADR-0019). Одна строка на канал и день по Москве: повторный сбор
+/// в тот же день обновляет её, поэтому график — это «сколько было к концу дня».
+/// </summary>
+public sealed class ChannelStat
+{
+    public int Id { get; set; }
+    public int ChannelId { get; set; }
+    public Channel Channel { get; set; } = null!;
+    /// <summary>День по московскому времени.</summary>
+    public DateOnly Day { get; set; }
+    public int Subscribers { get; set; }
+    public DateTime CollectedAt { get; set; }
 }

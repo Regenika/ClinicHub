@@ -52,5 +52,12 @@ public static class PublishingModel
             e.HasIndex(t => new { t.PostId, t.ChannelId }).IsUnique();
             e.HasIndex(t => new { t.Status, t.NextAttemptAt });
         });
+
+        modelBuilder.Entity<ChannelStat>(e =>
+        {
+            e.ToTable("ChannelStats", Schema);
+            e.HasOne(s => s.Channel).WithMany().HasForeignKey(s => s.ChannelId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => new { s.ChannelId, s.Day }).IsUnique();
+        });
     }
 }

@@ -13,7 +13,7 @@ namespace ClinicHub.Api.Modules.Publishing.Connectors;
 /// Фото: POST /uploads?type=image → загрузка файла (поле data) → токены в payload.photos → POST /messages.
 /// Сразу после загрузки MAX ещё обрабатывает файл и отвечает attachment.not.ready — ждём и повторяем.
 /// </summary>
-public sealed class MaxConnector(IPublishingHttp http, TimeProvider time) : IChannelConnector
+public sealed class MaxConnector(IPublishingHttp http, TimeProvider time) : IChannelConnector, IPostStatsSource
 {
     public const string Platform = "MAX";
     public const string BaseUrl = "https://platform-api2.max.ru";
@@ -79,6 +79,34 @@ public sealed class MaxConnector(IPublishingHttp http, TimeProvider time) : ICha
                 throw new PublishException("MAX долго обрабатывает фото. Повторим позже.", PublishFailure.Retry, TimeSpan.FromMinutes(2));
             }
         }
+    }
+
+    /// <summary>
+    /// Просмотры постов канала: GET /messages/{mid} → stat.views (MAX отдаёт их только для постов в каналах).
+    /// Отметок и комментариев Bot API не отдаёт. Пост, который MAX не вернул (удалён), пропускается.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, PostStats>> GetPostStatsAsync(
+        ChannelContext channel, IReadOnlyList<string> externalIds, CancellationToken ct)
+    {
+        var token = channel.RequireToken(Platform);
+        var result = new Dictionary<string, PostStats>();
+        using var client = http.Create(null);
+        foreach (var mid in externalIds.Where(id => id.Length > 0).Distinct())
+        {
+            JsonElement message;
+            try
+            {
+                message = await CallAsync(client, token, HttpMethod.Get, "/messages/" + Uri.EscapeDataString(mid), null, publishes: false, ct);
+            }
+            catch (PublishException ex) when (ex.Failure == PublishFailure.Fatal)
+            {
+                continue; // поста больше нет или он недоступен боту; неверный токен покажет проверка канала
+            }
+            if (message.ValueKind == JsonValueKind.Object && message.TryGetProperty("stat", out var stat)
+                && stat.ValueKind == JsonValueKind.Object && stat.TryGetProperty("views", out var views) && views.TryGetInt32(out var n))
+                result[mid] = new PostStats(n, null, null, null);
+        }
+        return result;
     }
 
     /// <summary>Каналы и чаты, куда бота недавно добавили (событие bot_added) — чтобы не искать id канала вручную.</summary>

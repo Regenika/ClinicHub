@@ -99,6 +99,12 @@ public sealed class PostTargetDto
     public DateTime? SentAt { get; set; }
     public string? Url { get; set; }
     public string? Error { get; set; }
+    // Статистика вышедшего поста (ADR-0019). null — площадка этого не отдаёт или данные ещё не собраны.
+    public int? Views { get; set; }
+    public int? Likes { get; set; }
+    public int? Reposts { get; set; }
+    public int? Comments { get; set; }
+    public DateTime? StatsAt { get; set; }
 }
 
 public sealed class PostDto
@@ -128,4 +134,55 @@ public sealed class PostInputDto
     /// <summary>Уже загруженные фото поста, которые остаются (в этом порядке, перед новыми).</summary>
     public List<int> KeepMediaIds { get; set; } = new();
     public List<NewPostMediaDto> NewMedia { get; set; } = new();
+}
+
+// ── статистика (ADR-0019) ─────────────────────────────────────────────────────
+
+public sealed class ChannelStatPointDto
+{
+    /// <summary>День по московскому времени.</summary>
+    public DateOnly Day { get; set; }
+    public int Subscribers { get; set; }
+}
+
+public sealed class ChannelStatsDto
+{
+    public int ChannelId { get; set; }
+    public ChannelKind Kind { get; set; }
+    public string Title { get; set; } = "";
+    public bool IsEnabled { get; set; }
+    public string? Link { get; set; }
+    /// <summary>Подписчиков сейчас: последний снимок периода, а если снимков нет — число из последней проверки канала.</summary>
+    public int? Subscribers { get; set; }
+    public DateTime? CollectedAt { get; set; }
+    /// <summary>Изменение за период: последний снимок минус первый. null — снимков меньше двух.</summary>
+    public int? Delta { get; set; }
+    /// <summary>С какого дня посчитано изменение (первый снимок периода).</summary>
+    public DateOnly? DeltaSince { get; set; }
+    public List<ChannelStatPointDto> Points { get; set; } = new();
+    /// <summary>Сколько постов вышло в канал за период.</summary>
+    public int Posts { get; set; }
+    /// <summary>Просмотры этих постов в сумме. null — площадка просмотры не отдаёт или они ещё не собраны.</summary>
+    public long? Views { get; set; }
+    public bool ViewsSupported { get; set; }
+}
+
+public sealed class PostStatsRowDto
+{
+    public int PostId { get; set; }
+    public string Text { get; set; } = "";
+    /// <summary>Когда пост вышел в первый из каналов (UTC).</summary>
+    public DateTime SentAt { get; set; }
+    public List<PostTargetDto> Targets { get; set; } = new();
+}
+
+public sealed class PublishingStatsDto
+{
+    public int Days { get; set; }
+    public DateOnly From { get; set; }
+    public DateOnly To { get; set; }
+    /// <summary>Когда статистику собирали в последний раз (UTC).</summary>
+    public DateTime? UpdatedAt { get; set; }
+    public List<ChannelStatsDto> Channels { get; set; } = new();
+    public List<PostStatsRowDto> Posts { get; set; } = new();
 }

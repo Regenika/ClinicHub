@@ -124,6 +124,11 @@ public sealed class MailingApi(HttpClient http, MailingApiOptions options, Authe
     public Task RetryMediaTargetAsync(int id) => PostAsync<JsonElement>($"api/publishing/targets/{id}/retry", null);
     public Task CancelMediaTargetAsync(int id) => PostAsync<JsonElement>($"api/publishing/targets/{id}/cancel", null);
 
+    /// <summary>Статистика медиа-центра за 7, 30 или 90 дней (ADR-0019).</summary>
+    public Task<PublishingStatsDto> MediaStatsAsync(int days) => GetAsync<PublishingStatsDto>($"api/publishing/stats?days={days}");
+    /// <summary>Опросить площадки прямо сейчас и вернуть свежий отчёт.</summary>
+    public Task<PublishingStatsDto> RefreshMediaStatsAsync(int days) => PostAsync<PublishingStatsDto>($"api/publishing/stats/refresh?days={days}", null);
+
     // ── транспорт ─────────────────────────────────────────────────────────────
     private Task<T> GetAsync<T>(string url) => SendAsync<T>(HttpMethod.Get, url, null);
     private Task<T> PostAsync<T>(string url, object? body) => SendAsync<T>(HttpMethod.Post, url, body);

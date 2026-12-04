@@ -14,7 +14,7 @@ namespace ClinicHub.Api.Modules.Publishing.Connectors;
 /// Фото: photos.getWallUploadServer → загрузка → photos.saveWallPhoto → wall.post с attachments. Повтор wall.post с тем же guid
 /// в течение часа не создаёт дубль, поэтому потерянный ответ здесь — не «неизвестно», а обычный повтор.
 /// </summary>
-public sealed class VkConnector(IPublishingHttp http, TimeProvider time) : IChannelConnector
+public sealed class VkConnector(IPublishingHttp http, TimeProvider time) : IChannelConnector, IPostStatsSource
 {
     public const string Platform = "ВКонтакте";
     public const string ApiVersion = "5.199";
@@ -77,6 +77,48 @@ public sealed class VkConnector(IPublishingHttp http, TimeProvider time) : IChan
         var postId = post.GetProperty("post_id").GetInt64().ToString(CultureInfo.InvariantCulture);
         return new PublishResult(postId, $"https://vk.com/wall-{groupId}_{postId}");
     }
+
+    /// <summary>
+    /// Просмотры, отметки «Нравится», репосты и комментарии записей со стены сообщества: wall.getById, до 100 записей за вызов.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, PostStats>> GetPostStatsAsync(
+        ChannelContext channel, IReadOnlyList<string> externalIds, CancellationToken ct)
+    {
+        var result = new Dictionary<string, PostStats>();
+        var ids = externalIds.Where(id => long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out _)).Distinct().ToList();
+        if (ids.Count == 0)
+            return result;
+
+        using var client = http.Create(null);
+        var session = new Session(this, client, channel, ct);
+        var group = await session.GroupAsync();
+        var owner = "-" + group.Id.ToString(CultureInfo.InvariantCulture);
+        foreach (var chunk in ids.Chunk(100))
+        {
+            var response = await session.CallAsync("wall.getById", false, ("posts", string.Join(",", chunk.Select(id => $"{owner}_{id}"))));
+            // Ответ — массив записей; в новых версиях API бывает { items: [...] }.
+            var items = response.ValueKind == JsonValueKind.Array ? response
+                : response.ValueKind == JsonValueKind.Object && response.TryGetProperty("items", out var inner) ? inner
+                : default;
+            if (items.ValueKind != JsonValueKind.Array)
+                continue;
+            foreach (var post in items.EnumerateArray())
+            {
+                if (post.ValueKind != JsonValueKind.Object || !post.TryGetProperty("id", out var idEl) || !idEl.TryGetInt64(out var id))
+                    continue;
+                result[id.ToString(CultureInfo.InvariantCulture)] = new PostStats(
+                    Count(post, "views"), Count(post, "likes"), Count(post, "reposts"), Count(post, "comments"));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>В записи счётчики лежат объектами: "views": { "count": 120 }.</summary>
+    private static int? Count(JsonElement post, string name) =>
+        post.TryGetProperty(name, out var counter) && counter.ValueKind == JsonValueKind.Object
+        && counter.TryGetProperty("count", out var count) && count.TryGetInt32(out var n)
+            ? n
+            : null;
 
     /// <summary>«https://vk.com/club123», «public123», «123» → 123; «https://vk.com/regenika» → «regenika» (имя узнаём у API).</summary>
     public static string NormalizeTarget(string target)

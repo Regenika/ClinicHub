@@ -128,6 +128,8 @@ builder.Services.AddSingleton<VkAuthSessions>();
 builder.Services.AddSingleton<PublishingSignal>();
 builder.Services.AddScoped<PublishingDispatcher>();
 builder.Services.AddHostedService<PublishingWorker>();
+builder.Services.AddScoped<PublishingStatsCollector>();
+builder.Services.AddHostedService<PublishingStatsWorker>();
 builder.Services.AddHostedService<SchedulerWorker>();
 builder.Services.AddHostedService<AutoRuleWorker>();
 builder.Services.AddHostedService<LanDiscoveryService>();
