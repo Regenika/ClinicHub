@@ -19,7 +19,7 @@
 <div class="field">
     <label for="@TextId">Текст сообщения</label>
     <textarea id="@TextId" rows="5" value="@Text" @oninput="OnInput"></textarea>
-    <span class="muted small">@MailingText.Counter(MailingText.Preview(Text, "Анна Смирнова", Marketing)) · «{Имя}» заменится на имя пациента</span>
+    <span class="muted small">@MailingText.Counter(MailingText.Preview(Text, "Анна Смирнова", Marketing, Footer)) · «{Имя}» заменится на имя пациента</span>
 </div>
 
 @if (Selected is not null && !keepOnce && Text != Selected.Text)
@@ -57,6 +57,8 @@ else if (Selected is null && !string.IsNullOrWhiteSpace(Text) && !savedFree)
     [Parameter] public string SelectedId { get; set; } = "";
     [Parameter] public EventCallback<string> SelectedIdChanged { get; set; }
     [Parameter] public bool Marketing { get; set; }
+    /// <summary>Подпись рекламных SMS из настроек — чтобы счётчик считал сообщение целиком.</summary>
+    [Parameter] public string? Footer { get; set; }
     [Parameter] public string IdPrefix { get; set; } = "m";
     [Parameter] public EventCallback<string> Notify { get; set; }
 

@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @layout AdminLayout
+@using ClinicHub.Core
 @using ClinicHub.Core.Dtos
 @inject MailingApi Api
 
@@ -31,13 +32,66 @@
             <div class="field">
                 <label for="t-text">Текст</label>
                 <textarea id="t-text" rows="5" @bind="editing.Text" @bind:event="oninput"></textarea>
-                <span class="muted small">@MailingText.Counter(MailingText.Preview(editing.Text, "Анна Смирнова", false))</span>
+                <span class="muted small">@MailingText.Counter(MailingText.Preview(editing.Text, "Анна Смирнова", false, null))</span>
             </div>
             <label class="m-actions"><input type="checkbox" @bind="editing.IsActive" /> Показывать в списке шаблонов</label>
             <div class="m-actions">
                 <button type="button" class="btn btn--primary" disabled="@busy" @onclick="SaveAsync">Сохранить</button>
                 <button type="button" class="btn btn--outline" @onclick="() => editing = null">Отмена</button>
             </div>
+        </div>
+    }
+
+    @* Подпись в конце рекламных SMS (ClinicHub.Core/SmsFooter.cs): кто пишет и как отказаться. Убрать нельзя, можно заменить текст. *@
+    @if (footer is not null)
+    {
+        <div class="card card--soft stack-sm">
+            <div class="admin-head">
+                <div class="m-actions">
+                    <h2 class="h3">Подпись в рекламных SMS</h2>
+                    @if (footer.IsDefault)
+                    {
+                        <span class="m-chip">стандартная</span>
+                    }
+                </div>
+                @if (!footerEditing)
+                {
+                    <button type="button" class="btn btn--outline btn--sm" @onclick="EditFooter">Изменить</button>
+                }
+            </div>
+            <p class="muted small" style="margin: 0">
+                Добавляется с новой строки в конец каждого рекламного сообщения: кто пишет и как отказаться от рассылки.
+                Если в самом тексте сообщения уже названо слово для отказа («Стоп»), подпись не добавляется.
+            </p>
+
+            @if (footerEditing)
+            {
+                <div class="field">
+                    <label for="f-text">Текст подписи</label>
+                    <textarea id="f-text" rows="3" maxlength="@(SmsFooter.MaxLength + 50)" placeholder="@SmsFooter.Default"
+                              @bind="footerDraft" @bind:event="oninput"></textarea>
+                    <span class="muted small">@FooterCounter</span>
+                </div>
+                @if (FooterProblem is { } problem)
+                {
+                    <div class="form-errors" role="alert">@problem</div>
+                }
+                <div class="m-actions">
+                    <button type="button" class="btn btn--primary" disabled="@(busy || FooterProblem is not null)" @onclick="() => SaveFooterAsync(footerDraft)">Сохранить подпись</button>
+                    @if (!footer.IsDefault)
+                    {
+                        <button type="button" class="btn btn--outline" disabled="@busy" @onclick="() => SaveFooterAsync(null)">Вернуть стандартную</button>
+                    }
+                    <button type="button" class="btn btn--outline" disabled="@busy" @onclick="() => footerEditing = false">Отмена</button>
+                </div>
+            }
+
+            <div class="muted small">Так будет выглядеть рекламное сообщение</div>
+            <div class="m-bubble" style="max-width: 560px">@MailingText.Preview(FooterExample, "Анна", true, FooterShown)</div>
+            <span class="muted small">
+                Ответ пациента «@(SmsFooter.OptOutWord(FooterShown) ?? "Стоп")» система примет сама и отметит отказ.
+                Длинный ответ или звонок администратор отмечает в карточке пациента: «Отметить согласие» → «Отозвал».
+            </span>
         </div>
     }
 
@@ -54,7 +108,7 @@
             <article class="card admin-head" style="align-items: flex-start">
                 <div class="stack-sm" style="flex: 999 1 320px; min-width: 0">
                     <div class="m-actions"><h2 class="h3">@t.Name</h2>@if (!t.IsActive){<span class="m-chip">скрыт</span>}</div>
-                    <div class="m-bubble" style="max-width: 560px">@MailingText.Preview(t.Text, "Анна Смирнова", false)</div>
+                    <div class="m-bubble" style="max-width: 560px">@MailingText.Preview(t.Text, "Анна Смирнова", false, null)</div>
                 </div>
                 <div class="m-actions">
                     <button type="button" class="btn btn--outline btn--sm" @onclick="() => Edit(t)">Изменить</button>
@@ -85,6 +139,28 @@
     private string search = "";
     private string? error, message;
 
+    private const string FooterExample = "{Имя}, до конца месяца скидка 20% на первую процедуру.";
+    private SmsFooterDto? footer;
+    private bool footerEditing;
+    private string footerDraft = "";
+
+    /// <summary>Подпись в примере: пока правят — черновик, иначе действующая.</summary>
+    private string FooterShown => footerEditing ? SmsFooter.Effective(footerDraft) : footer?.Footer ?? SmsFooter.Default;
+
+    private string? FooterProblem => SmsFooter.Validate(footerDraft);
+
+    private string FooterCounter
+    {
+        get
+        {
+            var length = SmsFooter.Clean(footerDraft).Length;
+            var signed = MailingText.Segments(MailingText.Preview(FooterExample, "Анна", true, FooterShown)).Parts;
+            var plain = MailingText.Segments(MailingText.Preview(FooterExample, "Анна", false, null)).Parts;
+            return $"{length} из {SmsFooter.MaxLength} знаков. В примере ниже выходит {signed} SMS на человека, без подписи было бы {plain}: "
+                   + "каждые 67 знаков — ещё одна SMS каждому получателю.";
+        }
+    }
+
     private List<MessageTemplateDto> Visible => templates
         .Where(t => string.IsNullOrWhiteSpace(search)
                     || t.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)
@@ -95,9 +171,35 @@
 
     private async Task LoadAsync()
     {
-        try { templates = await Api.TemplatesAsync(); }
+        try
+        {
+            templates = await Api.TemplatesAsync();
+            footer ??= await Api.SmsFooterAsync();
+        }
         catch (MailingApiException ex) { error = ex.Message; }
         finally { loading = false; }
+    }
+
+    private void EditFooter()
+    {
+        error = message = null;
+        footerDraft = footer is { IsDefault: false } ? footer.Footer : "";
+        footerEditing = true;
+    }
+
+    private async Task SaveFooterAsync(string? text)
+    {
+        busy = true;
+        error = message = null;
+        try
+        {
+            footer = await Api.SaveSmsFooterAsync(text);
+            footerEditing = false;
+            message = (footer.IsDefault ? "Подпись стандартная." : "Подпись сохранена.")
+                      + " Она будет в новых рекламных сообщениях. Автоматические рассылки, созданные раньше, идут с прежней подписью — чтобы сменить её, создайте их заново.";
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
     }
 
     private void New()

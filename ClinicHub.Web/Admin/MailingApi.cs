@@ -84,6 +84,18 @@ public sealed class MailingApi(HttpClient http, MailingApiOptions options, Authe
         PostAsync<DikidiHistoryDto>($"api/integrations/dikidi/history?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}", null);
 
     // ── таблица карточек (ADR-0016) ───────────────────────────────────────────
+    // ── подпись в рекламных SMS ───────────────────────────────────────────────
+    public Task<SmsFooterDto> SmsFooterAsync() => GetAsync<SmsFooterDto>("api/settings/sms-footer");
+    public Task<SmsFooterDto> SaveSmsFooterAsync(string? footer) =>
+        SendAsync<SmsFooterDto>(HttpMethod.Put, "api/settings/sms-footer", new SmsFooterInputDto { Footer = footer });
+
+    /// <summary>Подпись для предпросмотра и отправки. Нет связи с сервером — null (стандартная): отправка всё равно не пройдёт.</summary>
+    public async Task<string?> SmsFooterTextAsync()
+    {
+        try { return (await SmsFooterAsync()).Footer; }
+        catch (MailingApiException) { return null; }
+    }
+
     public Task<CardsStatusDto> CardsStatusAsync() => GetAsync<CardsStatusDto>("api/integrations/cards/status");
     public Task SetCardsPathAsync(string? path) => SendAsync<JsonElement>(HttpMethod.Put, "api/integrations/cards/path", new { path });
     public Task<CardsResultDto?> CardsSyncAsync() => PostAsync<CardsResultDto?>("api/integrations/cards/sync", null);

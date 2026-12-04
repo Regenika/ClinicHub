@@ -215,6 +215,7 @@ app.MapWebhookEndpoints();
 app.MapDashboardEndpoints();
 app.MapAutoRulesEndpoints();
 app.MapMessageTemplatesEndpoints();
+app.MapSettingsEndpoints();
 app.MapCatalogEndpoints();
 app.MapVisitEndpoints();
 app.MapConsentEndpoints();

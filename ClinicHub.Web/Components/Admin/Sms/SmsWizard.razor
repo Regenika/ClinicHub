@@ -85,7 +85,7 @@
                 <legend class="h3">О чём</legend>
                 <div class="m-choices">
                     <button type="button" class="@Choice(marketing)" aria-pressed="@marketing" @onclick="() => marketing = true">
-                        <span><b>Реклама: акция, скидка, поздравление</b><br /><span class="muted small">Получат только согласившиеся на рекламу. В конце — «Отказ: СТОП».</span></span>
+                        <span><b>Реклама: акция, скидка, поздравление</b><br /><span class="muted small">Получат только согласившиеся на рекламу. В конце — подпись с тем, как отказаться (меняется в «Шаблонах»).</span></span>
                     </button>
                     <button type="button" class="@Choice(!marketing)" aria-pressed="@(!marketing)" @onclick="() => marketing = false">
                         <span><b>По записи или важное для всех</b><br /><span class="muted small">Самочувствие после процедуры, клиника закрыта, сменился телефон. Без рекламы.</span></span>
@@ -171,7 +171,7 @@
                     <label for="w-title">Название (видите только вы)</label>
                     <input id="w-title" type="text" @bind="title" />
                 </div>
-                <TemplatePicker Templates="templates" @bind-Text="text" @bind-SelectedId="templateId" Marketing="marketing" IdPrefix="wz" Notify="@((string n) => notice = n)" />
+                <TemplatePicker Templates="templates" @bind-Text="text" @bind-SelectedId="templateId" Marketing="marketing" Footer="@footer" IdPrefix="wz" Notify="@((string n) => notice = n)" />
                 @if (auto)
                 {
                     <div class="field" style="max-width: 200px">
@@ -190,7 +190,7 @@
             </div>
             <aside class="card card--soft stack-sm m-split__side" aria-label="Пример сообщения">
                 <div class="muted small">Так увидит Анна Смирнова</div>
-                <div class="m-bubble">@(string.IsNullOrWhiteSpace(text) ? "Здесь появится текст" : MailingText.Preview(text, "Анна Смирнова", marketing))</div>
+                <div class="m-bubble">@(string.IsNullOrWhiteSpace(text) ? "Здесь появится текст" : MailingText.Preview(text, "Анна Смирнова", marketing, footer))</div>
             </aside>
         </div>
     }
@@ -228,13 +228,13 @@
                 <div class="m-grid">
                     <div class="m-stat m-stat--accent"><div class="muted small">Событие</div><div class="m-stat__value" style="font-size: 18px">@TriggerText</div></div>
                     <div class="m-stat"><div class="muted small">Время отправки</div><div class="m-stat__value" style="font-size: 20px">@sendTime.ToString("HH:mm")</div></div>
-                    <div class="m-stat"><div class="muted small">SMS на одно сообщение</div><div class="m-stat__value">@MailingText.Segments(MailingText.Preview(text, "Анна Смирнова", marketing)).Parts</div></div>
+                    <div class="m-stat"><div class="muted small">SMS на одно сообщение</div><div class="m-stat__value">@MailingText.Segments(MailingText.Preview(text, "Анна Смирнова", marketing, footer)).Parts</div></div>
                 </div>
                 <p class="muted">Кому не уйдёт, даже когда событие сработает: тем, кто ответил «СТОП»@(marketing ? ", и тем, кто не соглашался получать рекламу" : ""), и пациентам без телефона.</p>
             }
             <div>
                 <div class="muted small" style="margin-bottom: 8px">Текст</div>
-                <div class="m-bubble" style="max-width: 560px">@MailingText.Preview(text, "Анна Смирнова", marketing)</div>
+                <div class="m-bubble" style="max-width: 560px">@MailingText.Preview(text, "Анна Смирнова", marketing, footer)</div>
             </div>
 
             <div class="admin-head">
@@ -285,6 +285,7 @@
     private string category = "";
     private RequestEstimateDto? estimate;
     private string? error, notice;
+    private string? footer;
 
     private static string Choice(bool on) => on ? "m-choice m-choice--on" : "m-choice";
 
@@ -303,6 +304,7 @@
         try
         {
             templates = (await Api.TemplatesAsync()).Where(t => t.IsActive).OrderBy(t => t.Name).ToList();
+            footer = await Api.SmsFooterTextAsync();
             try { services = await Api.ServicesAsync(); } catch (MailingApiException) { services = new(); }
             try { categories = await Api.CardsCategoriesAsync(); } catch (MailingApiException) { categories = new(); }
             await PickAudienceAsync("all");
@@ -372,7 +374,7 @@
         Title = title.Trim(),
         SendMode = scheduled ? SendMode.Custom : SendMode.Now,
         PlannedSendAt = scheduled ? ClinicTime.FromLocal(DateOnly.FromDateTime(planned), TimeOnly.FromDateTime(planned)).UtcDateTime : null,
-        TextTemplate = MailingText.ForSend(text, marketing),
+        TextTemplate = MailingText.ForSend(text, marketing, footer),
         Recipients = ids.Select(id => new RecipientInputDto { PatientId = id }).ToList(),
     };
 
@@ -419,7 +421,7 @@
         error = null;
         busy = true;
         // Сервер подставляет {name}; в панели метка называется {Имя}.
-        var body = MailingText.ForSend(text, marketing).Replace("{Имя}", "{name}", StringComparison.OrdinalIgnoreCase);
+        var body = MailingText.ForSend(text, marketing, footer).Replace("{Имя}", "{name}", StringComparison.OrdinalIgnoreCase);
         try
         {
             if (trigger == "birthday")
