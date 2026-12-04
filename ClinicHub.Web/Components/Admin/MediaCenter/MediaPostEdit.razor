@@ -1,0 +1,316 @@
+@page "/admin/media-center/post/new"
+@page "/admin/media-center/post/{Id:int}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@layout AdminLayout
+@using ClinicHub.Core.Dtos
+@using ClinicHub.Core.Media
+@using Microsoft.JSInterop
+@inject MailingApi Api
+@inject NavigationManager Nav
+
+@* Пост медиа-центра (ADR-0018): текст, до 10 фото, каналы и время. Браузер сам уменьшает снимки до 2560 px
+   и делает миниатюры — на сервер уходит уже лёгкий файл. Лимиты площадок проверяются до отправки. *@
+
+<PageTitle>@(Id is null ? "Новый пост" : "Пост") — медиа-центр</PageTitle>
+
+<section class="stack-lg">
+    <div class="admin-head">
+        <h1 class="h2">@(Id is null ? "Новый пост" : "Изменить пост")</h1>
+        <a class="btn btn--outline" href="/admin/media-center">К публикациям</a>
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="form-errors" role="alert">@error</div>
+    }
+
+    @if (loading)
+    {
+        <p class="muted">Загружаю…</p>
+    }
+    else if (!editable)
+    {
+        <p class="notice">Этот пост уже начал публиковаться — изменить его нельзя. Создайте новый пост.</p>
+    }
+    else
+    {
+        <div class="card stack">
+            <div class="field">
+                <label for="p-text">Текст поста</label>
+                <textarea id="p-text" rows="10" maxlength="@PublishingRules.MaxTextLength" disabled="@busy"
+                          placeholder="Что нового в клинике…" @bind="text" @bind:event="oninput"></textarea>
+                <div class="mc-counters small">
+                    @foreach (var kind in SelectedKinds())
+                    {
+                        var limit = PublishingRules.TextLimit(kind);
+                        <span class="@(Length > limit ? "mc-over" : "muted")">@MediaText.Kind(kind): @Length из @limit</span>
+                    }
+                    @if (SelectedKinds().Contains(ChannelKind.Telegram) && photos.Count > 0 && Length > PublishingRules.TelegramCaptionLimit)
+                    {
+                        <span class="muted">· в Telegram подпись к фото — до @PublishingRules.TelegramCaptionLimit символов, поэтому фото и текст уйдут двумя сообщениями</span>
+                    }
+                </div>
+            </div>
+
+            <div class="field">
+                <label for="p-photos">Фото — до @PublishingRules.MaxPhotos (JPG или PNG, большие уменьшатся до 2560 px)</label>
+                <InputFile id="p-photos" OnChange="AddPhotosAsync" multiple accept="image/jpeg,image/png"
+                           disabled="@(busy || photos.Count >= PublishingRules.MaxPhotos)" />
+            </div>
+            @if (photos.Count > 0)
+            {
+                <div class="mc-photos">
+                    @for (var i = 0; i < photos.Count; i++)
+                    {
+                        var photo = photos[i];
+                        var index = i;
+                        <figure class="mc-photo">
+                            @if (photo.ThumbBase64 is not null)
+                            {
+                                <img src="data:image/jpeg;base64,@photo.ThumbBase64" alt="Фото @(index + 1)" />
+                            }
+                            else
+                            {
+                                <div class="mc-photo__empty">фото @(index + 1)</div>
+                            }
+                            <figcaption title="@photo.FileName">@(index + 1). @photo.FileName</figcaption>
+                            <button type="button" class="mc-photo__remove" aria-label="Убрать фото @(index + 1)" disabled="@busy"
+                                    @onclick="() => photos.RemoveAt(index)">✕</button>
+                        </figure>
+                    }
+                </div>
+            }
+
+            <fieldset class="field stack-sm" style="border: 0; padding: 0; margin: 0">
+                <legend>Куда публиковать</legend>
+                @if (channels.Count == 0)
+                {
+                    <p class="muted small" style="margin: 0">Нет каналов. <a href="/admin/media-center/kanaly">Подключите</a> хотя бы один.</p>
+                }
+                @foreach (var c in channels)
+                {
+                    var available = c.IsEnabled || selected.Contains(c.Id);
+                    <label class="m-actions" style="gap: 8px">
+                        <input type="checkbox" checked="@selected.Contains(c.Id)" disabled="@(busy || !available)"
+                               @onchange="e => Toggle(c.Id, e)" />
+                        <span class="m-chip m-chip--auto">@MediaText.Kind(c.Kind)</span>
+                        <span>@c.Title</span>
+                        @if (!c.IsEnabled)
+                        {
+                            <span class="muted small">выключен</span>
+                        }
+                        else if (c.CheckOk == false)
+                        {
+                            <span class="small" style="color: var(--danger)">проверка не прошла — см. «Каналы»</span>
+                        }
+                    </label>
+                }
+            </fieldset>
+
+            <fieldset class="field stack-sm" style="border: 0; padding: 0; margin: 0">
+                <legend>Когда</legend>
+                <label class="m-actions" style="gap: 8px">
+                    <input type="radio" name="when" checked="@(!scheduled)" disabled="@busy" @onchange="() => scheduled = false" />
+                    Сразу после нажатия
+                </label>
+                <label class="m-actions" style="gap: 8px">
+                    <input type="radio" name="when" checked="@scheduled" disabled="@busy" @onchange="() => scheduled = true" />
+                    В назначенное время (по Москве):
+                    <input type="datetime-local" aria-label="Время публикации" style="max-width: 240px" disabled="@(busy || !scheduled)" @bind="planned" />
+                </label>
+            </fieldset>
+
+            @if (problems.Count > 0)
+            {
+                <ul class="form-errors" role="alert" style="margin: 0; padding-left: 28px">
+                    @foreach (var p in problems)
+                    {
+                        <li>@p</li>
+                    }
+                </ul>
+            }
+
+            <div class="m-actions">
+                <button type="button" class="btn btn--primary" disabled="@busy" @onclick="() => SaveAsync(draft: false)">
+                    @(scheduled ? "Запланировать" : "Опубликовать")
+                </button>
+                <button type="button" class="btn btn--outline" disabled="@busy" @onclick="() => SaveAsync(draft: true)">Сохранить черновик</button>
+                @if (busy)
+                {
+                    <span class="muted small">@busyText</span>
+                }
+            </div>
+            <p class="muted small" style="margin: 0">
+                Яндекс Карты (посты и истории организации) открытого API не дают — туда пост выкладывается вручную в Яндекс Бизнесе.
+                Цены на Картах обновляются сами — см. «Услуги и цены».
+            </p>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private sealed class Photo
+    {
+        public int? Id { get; init; }
+        public string FileName { get; init; } = "";
+        public string ContentType { get; init; } = "image/jpeg";
+        public string? Base64 { get; init; }
+        public string? ThumbBase64 { get; init; }
+    }
+
+    private List<ChannelDto> channels = new();
+    private readonly List<Photo> photos = new();
+    private readonly HashSet<int> selected = new();
+    private string text = "";
+    private bool scheduled;
+    private DateTime planned = DateTime.Today.AddDays(1).AddHours(10);
+    private bool loading = true, busy, editable = true;
+    private string? error, busyText;
+    private List<string> problems = new();
+
+    private int Length => text.Replace("\r\n", "\n").Trim().Length;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            channels = await Api.ChannelsAsync();
+            if (Id is int id)
+            {
+                var post = await Api.MediaPostAsync(id);
+                editable = MediaText.CanEdit(post);
+                text = post.Text;
+                foreach (var t in post.Targets)
+                    selected.Add(t.ChannelId);
+                if (post.PublishAt is { } at)
+                {
+                    scheduled = true;
+                    planned = ClinicTime.ToLocal(new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc))).DateTime;
+                }
+                photos.AddRange(post.Media.Select(m => new Photo
+                {
+                    Id = m.Id, FileName = m.FileName, ContentType = m.ContentType, ThumbBase64 = m.ThumbBase64,
+                }));
+            }
+            else
+            {
+                // Новый пост: по умолчанию во все рабочие каналы.
+                foreach (var c in channels.Where(c => c.IsEnabled && c.CheckOk != false))
+                    selected.Add(c.Id);
+            }
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        loading = false;
+    }
+
+    private IEnumerable<ChannelKind> SelectedKinds() =>
+        channels.Where(c => selected.Contains(c.Id)).Select(c => c.Kind).Distinct().OrderBy(k => k);
+
+    private void Toggle(int id, ChangeEventArgs e)
+    {
+        if (e.Value is true)
+            selected.Add(id);
+        else
+            selected.Remove(id);
+    }
+
+    private async Task AddPhotosAsync(InputFileChangeEventArgs e)
+    {
+        busy = true;
+        busyText = "Готовлю фото…";
+        error = null;
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(100))
+            {
+                if (photos.Count >= PublishingRules.MaxPhotos)
+                {
+                    error = $"В посте не больше {PublishingRules.MaxPhotos} фото — лишние не добавлены.";
+                    break;
+                }
+                var format = file.ContentType == "image/png" ? "image/png" : "image/jpeg";
+                try
+                {
+                    var resized = await file.RequestImageFileAsync(format, 2560, 2560);
+                    var data = await ReadAsync(resized, PublishingRules.MaxPhotoBytes);
+                    var thumbFile = await file.RequestImageFileAsync("image/jpeg", 320, 320);
+                    var thumb = await ReadAsync(thumbFile, PublishingRules.MaxThumbBytes);
+                    photos.Add(new Photo
+                    {
+                        FileName = Path.GetFileName(file.Name),
+                        ContentType = format,
+                        Base64 = Convert.ToBase64String(data),
+                        ThumbBase64 = Convert.ToBase64String(thumb),
+                    });
+                }
+                catch (Exception ex) when (ex is IOException or JSException or InvalidOperationException)
+                {
+                    error = $"Не удалось прочитать «{file.Name}». Нужен JPG или PNG (снимки iPhone в формате HEIC браузер не открывает — сохраните их как JPG).";
+                }
+            }
+        }
+        finally
+        {
+            busy = false;
+            busyText = null;
+        }
+    }
+
+    private static async Task<byte[]> ReadAsync(IBrowserFile file, long max)
+    {
+        using var ms = new MemoryStream();
+        await using var stream = file.OpenReadStream(max);
+        await stream.CopyToAsync(ms);
+        return ms.ToArray();
+    }
+
+    private async Task SaveAsync(bool draft)
+    {
+        error = null;
+        problems = draft ? new List<string>() : PublishingRules.Validate(text, photos.Count, SelectedKinds());
+        DateTime? publishAt = scheduled
+            ? ClinicTime.FromLocal(DateOnly.FromDateTime(planned), TimeOnly.FromDateTime(planned)).UtcDateTime
+            : null;
+        if (!draft && selected.Count == 0)
+            problems.Add("Выберите хотя бы один канал.");
+        if (!draft && publishAt is { } at && at <= DateTime.UtcNow)
+            problems.Add("Время публикации уже прошло — выберите позже или «Сразу после нажатия».");
+        if (problems.Count > 0)
+            return;
+
+        busy = true;
+        busyText = draft ? "Сохраняю…" : "Отправляю на сервер…";
+        try
+        {
+            var dto = new PostInputDto
+            {
+                Text = text,
+                ChannelIds = selected.ToList(),
+                PublishAt = publishAt,
+                Draft = draft,
+                KeepMediaIds = photos.Where(p => p.Id is not null).Select(p => p.Id!.Value).ToList(),
+                NewMedia = photos.Where(p => p.Id is null).Select(p => new NewPostMediaDto
+                {
+                    FileName = p.FileName,
+                    ContentType = p.ContentType,
+                    Base64 = p.Base64 ?? "",
+                    ThumbBase64 = p.ThumbBase64,
+                }).ToList(),
+            };
+            if (Id is int id)
+                await Api.UpdateMediaPostAsync(id, dto);
+            else
+                await Api.CreateMediaPostAsync(dto);
+            Nav.NavigateTo("/admin/media-center");
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally
+        {
+            busy = false;
+            busyText = null;
+        }
+    }
+}

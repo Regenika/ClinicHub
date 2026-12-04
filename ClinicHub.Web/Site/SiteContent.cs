@@ -60,6 +60,8 @@ public sealed class ServiceItem
     /// <summary>Текст цены как есть: «от 3 000 ₽» или заглушка.</summary>
     public string Price { get; set; } = "";
     public int DurationMinutes { get; set; } = 45;
+    /// <summary>Раздел прайс-листа (для фида Яндекса), может быть пустым.</summary>
+    public string Section { get; set; } = "";
 }
 
 public sealed class DoctorItem

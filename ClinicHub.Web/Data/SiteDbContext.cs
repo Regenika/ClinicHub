@@ -115,6 +115,7 @@ public sealed class SiteDbContext(DbContextOptions<SiteDbContext> options) : DbC
             e.Property(x => x.Name).HasMaxLength(200);
             e.Property(x => x.Text).HasMaxLength(1000);
             e.Property(x => x.Price).HasMaxLength(100);
+            e.Property(x => x.Section).HasMaxLength(100).HasDefaultValue("");
             e.HasIndex(x => x.Key).IsUnique();
         });
 

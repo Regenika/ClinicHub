@@ -65,7 +65,7 @@ public sealed class DbSiteCatalog(IDbContextFactory<SiteDbContext> dbFactory, Db
             var services = db.CatalogServices.AsNoTracking()
                 .Where(x => x.IsVisible)
                 .OrderBy(x => x.Order).ThenBy(x => x.Id)
-                .Select(x => new ServiceItem { Id = x.Key, Name = x.Name, Text = x.Text, Price = x.Price, DurationMinutes = x.DurationMinutes })
+                .Select(x => new ServiceItem { Id = x.Key, Name = x.Name, Text = x.Text, Price = x.Price, DurationMinutes = x.DurationMinutes, Section = x.Section })
                 .ToList();
             var doctors = db.CatalogDoctors.AsNoTracking()
                 .Where(x => x.IsVisible)

@@ -3,6 +3,9 @@
 @rendermode InteractiveServer
 @layout AdminLayout
 @inject CatalogAdmin Catalog
+@inject PriceFeedBuilder Feed
+@inject SiteStore Store
+@using ClinicHub.Core.Media
 
 <PageTitle>Услуги и цены — админка</PageTitle>
 
@@ -55,6 +58,17 @@
                     <InputNumber id="s-duration" @bind-Value="form.DurationMinutes" />
                 </div>
             </div>
+            <div class="field">
+                <label for="s-section">Раздел прайс-листа</label>
+                <InputText id="s-section" list="s-sections" @bind-Value="form.Section" placeholder="Лазерная эпиляция" />
+                <datalist id="s-sections">
+                    @foreach (var name in rows.Select(r => r.Section).Where(x => x.Length > 0).Distinct().Order())
+                    {
+                        <option value="@name"></option>
+                    }
+                </datalist>
+                <span class="muted small">По разделам Яндекс группирует цены в карточке клиники. Пусто — раздел «@YandexPriceFeed.DefaultSection».</span>
+            </div>
             <label class="check">
                 <InputCheckbox @bind-Value="form.IsVisible" />
                 <span>Показывать на сайте и в записи</span>
@@ -74,13 +88,14 @@
     <div class="admin-table-wrap">
         <table class="admin-table">
             <thead>
-                <tr><th>Услуга</th><th>Цена</th><th>Минут</th><th>На сайте</th><th></th></tr>
+                <tr><th>Услуга</th><th>Раздел</th><th>Цена</th><th>Минут</th><th>На сайте</th><th></th></tr>
             </thead>
             <tbody>
                 @foreach (var s in rows)
                 {
                     <tr class="@(s.IsVisible ? null : "admin-table__muted")">
                         <td>@s.Name <span class="muted small">@s.Key</span></td>
+                        <td>@(s.Section.Length > 0 ? s.Section : "—")</td>
                         <td>@s.Price</td>
                         <td>@s.DurationMinutes</td>
                         <td>@(s.IsVisible ? "да" : "скрыта")</td>
@@ -103,6 +118,54 @@
         </table>
     </div>
     <p class="muted small">Удалить можно, только если услугу больше нигде не нужно показывать. Чтобы временно убрать её с сайта — снимите «Показывать».</p>
+
+    <section class="card stack" aria-labelledby="h-yandex">
+        <h2 id="h-yandex" class="h3">Цены на Яндекс Картах</h2>
+        @if (feed is not null)
+        {
+            <p class="muted" style="margin: 0">
+                Прайс для карточки клиники в Яндекс Бизнесе собирается из этого списка сам: в него попадают услуги, которые видны на сайте.
+                В прайс уйдёт <b>@feed.Offers</b> @Plural(feed.Offers, "услуга", "услуги", "услуг")
+                в @feed.Sections.Count @Plural(feed.Sections.Count, "разделе", "разделах", "разделах").
+                Цену «от …» Яндекс показать не умеет — уходит наименьшая цена, а текст цены с сайта пишется в описание.
+            </p>
+            @if (feed.Skipped.Count > 0)
+            {
+                <div class="notice stack-sm">
+                    <b>Не попадут в прайс на Яндексе:</b>
+                    <ul style="margin: 0; padding-left: 18px">
+                        @foreach (var s in feed.Skipped)
+                        {
+                            <li>@s.Name — @s.Reason</li>
+                        }
+                    </ul>
+                </div>
+            }
+            @if (feedUrl is not null)
+            {
+                <div class="field">
+                    <label for="y-link">Ссылка на прайс для Яндекс Бизнеса</label>
+                    <input id="y-link" type="text" readonly value="@feedUrl" style="user-select: all" />
+                </div>
+                <ol class="muted small" style="margin: 0; padding-left: 20px; line-height: 1.7">
+                    <li>Яндекс Бизнес → «Продвижение» → «Материалы» → блок «Товары и услуги» → «настройте YML-фид».</li>
+                    <li>Вставьте ссылку. Дальше Яндекс сам забирает цены с сайта — после правки здесь ничего загружать не нужно.</li>
+                    <li>Ссылка заработает, когда сайт будет открыт в интернете. До этого загрузите файл вручную (кнопка ниже).</li>
+                </ol>
+            }
+            else
+            {
+                <p class="notice" style="margin: 0">
+                    Адрес сайта не указан («Настройки сайта» → «Адрес сайта для поисковиков»), поэтому постоянной ссылки на прайс нет.
+                    Пока можно загрузить файл вручную.
+                </p>
+            }
+            <div class="m-actions">
+                <a class="btn btn--outline" href="@(YandexPriceFeed.Path + "?download=1")" download target="_blank">Скачать файл для Яндекс Бизнеса</a>
+                <span class="muted small">Загрузка вручную: «О компании» → «Товары и услуги» → «Загрузить XLS/YML» → YML. Обновляется в карточке обычно за сутки.</span>
+            </div>
+        }
+    </section>
 
     <h2 class="h3">История цен</h2>
     @if (history.Count == 0)
@@ -141,6 +204,8 @@
     private string? saved;
     private int? confirmDelete;
     private bool busy;
+    private PriceFeedResult? feed;
+    private string? feedUrl;
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -148,7 +213,13 @@
     {
         rows = await Catalog.ServicesAsync();
         history = await Catalog.PriceHistoryAsync();
+        feed = await Feed.BuildAsync();
+        var baseUrl = (await Store.GetClinicAsync()).BaseUrl?.Trim().TrimEnd('/');
+        feedUrl = Uri.TryCreate(baseUrl, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? baseUrl + YandexPriceFeed.Path : null;
     }
+
+    private static string Plural(int n, string one, string few, string many) =>
+        (n % 100 is >= 11 and <= 14) ? many : (n % 10) switch { 1 => one, >= 2 and <= 4 => few, _ => many };
 
     private void New()
     {

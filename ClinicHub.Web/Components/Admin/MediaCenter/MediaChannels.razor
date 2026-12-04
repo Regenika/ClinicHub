@@ -1,0 +1,492 @@
+@page "/admin/media-center/kanaly"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@layout AdminLayout
+@using ClinicHub.Core.Dtos
+@using ClinicHub.Core.Media
+@inject MailingApi Api
+
+@* Каналы медиа-центра (ADR-0018): сообщество ВКонтакте, Telegram-канал, канал MAX. Токены сюда только вводятся —
+   обратно панель их не получает: сервер хранит их зашифрованными и отдаёт лишь «задан / не задан». *@
+
+<PageTitle>Каналы — медиа-центр</PageTitle>
+
+<section class="stack-lg">
+    <div class="admin-head">
+        <h1 class="h2">Каналы для публикаций</h1>
+        <div class="m-actions">
+            <a class="btn btn--outline" href="/admin/media-center">К публикациям</a>
+            @if (form is null)
+            {
+                <button type="button" class="btn btn--primary" @onclick="() => OpenForm(null)">Добавить канал</button>
+            }
+        </div>
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="form-errors" role="alert">@error</div>
+    }
+    @if (message is not null)
+    {
+        <div class="notice" role="status">@message</div>
+    }
+
+    @if (form is not null)
+    {
+        <div class="card card--soft stack">
+            <div class="admin-head">
+                <h2 class="h3">@(form.Id is null ? "Новый канал" : "Канал «" + form.Title + "»")</h2>
+                <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => form = null">Закрыть</button>
+            </div>
+
+            <div class="m-grid">
+                <div class="field">
+                    <label for="ch-kind">Площадка</label>
+                    <select id="ch-kind" @bind="form.Kind" disabled="@(busy || form.Id is not null)">
+                        <option value="@ChannelKind.Vk">ВКонтакте</option>
+                        <option value="@ChannelKind.Telegram">Telegram</option>
+                        <option value="@ChannelKind.Max">MAX</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="ch-title">Название в панели</label>
+                    <input id="ch-title" type="text" maxlength="100" placeholder="Регеника ВКонтакте" @bind="form.Title" disabled="@busy" />
+                </div>
+                <div class="field">
+                    <label for="ch-target">@TargetLabel(form.Kind)</label>
+                    <input id="ch-target" type="text" maxlength="200" placeholder="@TargetPlaceholder(form.Kind)" @bind="form.Target" disabled="@busy" />
+                </div>
+            </div>
+
+            <div class="field">
+                <label for="ch-token">@TokenLabel(form.Kind)</label>
+                <input id="ch-token" type="password" autocomplete="off" spellcheck="false" @bind="form.Token" disabled="@busy"
+                       placeholder="@(form.HasToken ? "задан — оставьте пустым, чтобы не менять" : "вставьте сюда")" />
+                <span class="muted small">Токен хранится на сервере в зашифрованном виде и в панели больше не показывается.</span>
+            </div>
+
+            @if (form.Kind == ChannelKind.Telegram)
+            {
+                <div class="field">
+                    <label for="ch-proxy">Прокси (если сервер не достаёт до Telegram)</label>
+                    <input id="ch-proxy" type="password" autocomplete="off" spellcheck="false" @bind="form.Proxy" disabled="@busy"
+                           placeholder="@(form.HasProxy ? "задан — оставьте пустым, чтобы не менять" : "socks5://логин:пароль@хост:порт или http://хост:порт")" />
+                    @if (form.HasProxy)
+                    {
+                        <label class="muted small"><input type="checkbox" @bind="form.RemoveProxy" disabled="@busy" /> Убрать прокси</label>
+                    }
+                </div>
+            }
+
+            @if (form.Kind == ChannelKind.Vk)
+            {
+                <details>
+                    <summary class="small">Ввести refresh-токен VK ID вручную (обычно не нужно — есть кнопка «Подключить через VK ID»)</summary>
+                    <div class="m-grid" style="margin-top: 12px">
+                        <div class="field">
+                            <label for="ch-refresh">Refresh-токен</label>
+                            <input id="ch-refresh" type="password" autocomplete="off" @bind="form.RefreshToken" disabled="@busy" />
+                        </div>
+                        <div class="field">
+                            <label for="ch-client">ID приложения VK ID</label>
+                            <input id="ch-client" type="text" @bind="form.ClientId" disabled="@busy" />
+                        </div>
+                        <div class="field">
+                            <label for="ch-device">device_id</label>
+                            <input id="ch-device" type="text" @bind="form.DeviceId" disabled="@busy" />
+                        </div>
+                    </div>
+                </details>
+            }
+
+            <label class="small"><input type="checkbox" @bind="form.IsEnabled" disabled="@busy" /> Канал включён (выключенный не предлагается в новых постах)</label>
+
+            <div class="m-actions">
+                <button type="button" class="btn btn--primary" disabled="@busy" @onclick="SaveAsync">Сохранить и проверить</button>
+            </div>
+
+            <details open="@(form.Id is null)">
+                <summary class="small">Как подключить @MediaText.Kind(form.Kind)</summary>
+                <div class="muted small stack-sm" style="margin-top: 10px">
+                    @switch (form.Kind)
+                    {
+                        case ChannelKind.Telegram:
+                            <ol style="margin: 0; padding-left: 20px; line-height: 1.7">
+                                <li>В Telegram откройте @@BotFather → <code>/newbot</code>, придумайте имя — он пришлёт токен вида <code>123456:ABC…</code>.</li>
+                                <li>В канале клиники: «Управление каналом» → «Администраторы» → добавьте бота и оставьте право «Публикация сообщений».</li>
+                                <li>Здесь: адрес канала — <code>@@имя</code> (для закрытого канала — числовой id вида <code>-100…</code>), токен — от @@BotFather.</li>
+                                <li>Если проверка пишет «нет связи» — серверу нужен прокси до Telegram (впишите его выше).</li>
+                            </ol>
+                            break;
+                        case ChannelKind.Vk:
+                            <p style="margin: 0">Ключ сообщества публиковать на стене с фото не умеет — нужен вход администратора или редактора сообщества через VK ID. Один раз:</p>
+                            <ol style="margin: 0; padding-left: 20px; line-height: 1.7">
+                                <li>Создайте приложение на <a href="https://id.vk.com/about/business/go" target="_blank" rel="noopener">id.vk.com</a> (кабинет VK ID для бизнеса).</li>
+                                <li>В поддержке ВКонтакте запросите для приложения доступы <b>wall</b> и <b>photos</b> (публикация на стене сообщества от имени сообщества).</li>
+                                <li>В настройках приложения добавьте доверенный Redirect URL <code>@VkRedirect</code>.</li>
+                                <li>Сохраните здесь канал (сообщество — адрес https://vk.com/… или id), затем «Подключить через VK ID» и войдите администратором сообщества.</li>
+                            </ol>
+                            <p style="margin: 0">Доступ VK ID живёт час, сервер сам продлевает его (до 180 дней без входа; после — подключить заново).</p>
+                            break;
+                        default:
+                            <ol style="margin: 0; padding-left: 20px; line-height: 1.7">
+                                <li>Бота создают в «MAX для бизнеса» (business.max.ru); публиковать ботов могут только верифицированные юрлица РФ.</li>
+                                <li>Токен: «Чат-боты» → ⋮ → «Настройки» (или команда «Получить токен» в боте MAX для бизнеса).</li>
+                                <li>Добавьте бота в канал клиники администратором, сохраните здесь токен и нажмите «Найти канал» — id канала подставится сам.</li>
+                                <li>Сервер MAX подписан сертификатом Минцифры: на этом компьютере должен быть установлен корневой сертификат «Russian Trusted Root CA» (gosuslugi.ru/crt).</li>
+                            </ol>
+                            break;
+                    }
+                </div>
+            </details>
+        </div>
+    }
+
+    @if (loading)
+    {
+        <p class="muted">Загружаю…</p>
+    }
+    else if (channels.Count == 0 && form is null)
+    {
+        <p class="muted">Каналов пока нет. Нажмите «Добавить канал».</p>
+    }
+
+    @foreach (var c in channels)
+    {
+        <article class="card stack-sm">
+            <div class="admin-head" style="align-items: flex-start">
+                <div class="stack-sm" style="flex: 999 1 320px; min-width: 0">
+                    <div class="m-actions">
+                        <span class="m-chip m-chip--auto">@MediaText.Kind(c.Kind)</span>
+                        <h2 class="h3">@c.Title</h2>
+                        @if (!c.IsEnabled)
+                        {
+                            <span class="m-chip">Выключен</span>
+                        }
+                        else if (c.CheckOk == true)
+                        {
+                            <span class="m-chip m-chip--ok">Работает</span>
+                        }
+                        else if (c.CheckOk == false)
+                        {
+                            <span class="m-chip m-chip--bad">Нужно внимание</span>
+                        }
+                        else
+                        {
+                            <span class="m-chip m-chip--wait">Не проверен</span>
+                        }
+                    </div>
+                    <div class="muted small">
+                        @c.Target
+                        @if (c.RemoteTitle is not null)
+                        {
+                            <span> · «@c.RemoteTitle»</span>
+                        }
+                        @if (c.Subscribers is not null)
+                        {
+                            <span> · @MediaText.Members(c.Subscribers)</span>
+                        }
+                        @if (c.Link is not null)
+                        {
+                            <span> · <a href="@c.Link" target="_blank" rel="noopener">открыть</a></span>
+                        }
+                    </div>
+                    <div class="muted small">
+                        @(c.HasToken ? "Токен задан" : "Токен не задан")
+                        @if (c.AutoRefresh)
+                        {
+                            <span> · доступ VK ID продлевается сам</span>
+                            @if (c.TokenExpiresAt is { } exp)
+                            {
+                                <span> (текущий — до @MailingText.When(exp))</span>
+                            }
+                        }
+                        @if (c.HasProxy)
+                        {
+                            <span> · через прокси</span>
+                        }
+                        @if (c.CheckedAt is not null)
+                        {
+                            <span> · проверен @MailingText.When(c.CheckedAt)</span>
+                        }
+                    </div>
+                    @if (c.CheckMessage is not null && c.CheckOk != true)
+                    {
+                        <div class="form-errors">@c.CheckMessage</div>
+                    }
+                </div>
+                <div class="m-actions">
+                    <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => CheckAsync(c)">Проверить</button>
+                    <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => OpenForm(c)">Изменить</button>
+                    <button type="button" class="btn btn--outline btn--sm" style="color: var(--danger)" disabled="@busy" @onclick="() => confirmDelete = c.Id">Удалить</button>
+                </div>
+            </div>
+
+            @if (confirmDelete == c.Id)
+            {
+                <div class="notice m-actions" role="alert">
+                    <span style="flex: 1 1 260px">Удалить канал «@c.Title»? Если в него уже публиковали, сервер не даст — тогда просто выключите канал.</span>
+                    <button type="button" class="btn btn--danger btn--sm" @onclick="() => DeleteAsync(c)">Удалить</button>
+                    <button type="button" class="btn btn--outline btn--sm" @onclick="() => confirmDelete = null">Не надо</button>
+                </div>
+            }
+
+            @if (c.Kind == ChannelKind.Vk)
+            {
+                <details open="@(vkFor == c.Id)">
+                    <summary class="small">Подключить через VK ID</summary>
+                    <div class="stack-sm" style="margin-top: 10px">
+                        <div class="m-actions">
+                            <input type="text" inputmode="numeric" placeholder="ID приложения VK ID" aria-label="ID приложения VK ID"
+                                   style="max-width: 220px" @bind="vkClientId" disabled="@busy" />
+                            <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => VkStartAsync(c)">Получить ссылку</button>
+                        </div>
+                        @if (vkFor == c.Id && vkLink is not null)
+                        {
+                            <ol class="small" style="margin: 0; padding-left: 20px; line-height: 1.7">
+                                <li><a href="@vkLink" target="_blank" rel="noopener">Откройте ссылку</a> и войдите <b>администратором сообщества</b>, разрешите доступ.</li>
+                                <li>Откроется пустая страница oauth.vk.com — скопируйте её адрес из адресной строки целиком и вставьте сюда (ссылка действует 15 минут).</li>
+                            </ol>
+                            <div class="m-actions">
+                                <input type="text" placeholder="https://oauth.vk.com/blank.html?code=…" aria-label="Адрес страницы после входа"
+                                       style="flex: 1 1 320px" @bind="vkRedirect" disabled="@busy" />
+                                <button type="button" class="btn btn--primary btn--sm" disabled="@busy" @onclick="() => VkCompleteAsync(c)">Завершить</button>
+                            </div>
+                        }
+                    </div>
+                </details>
+            }
+
+            @if (c.Kind == ChannelKind.Max && c.HasToken)
+            {
+                <div class="m-actions">
+                    <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => MaxFindAsync(c)">Найти канал</button>
+                    <span class="muted small">Покажет каналы, куда недавно добавили бота.</span>
+                </div>
+                @if (maxFor == c.Id)
+                {
+                    @if (maxFound.Count == 0)
+                    {
+                        <p class="muted small">Ничего не нашлось. Добавьте бота в канал администратором (или удалите и добавьте снова) и нажмите ещё раз.</p>
+                    }
+                    @foreach (var f in maxFound)
+                    {
+                        <div class="m-actions">
+                            <span>@(f.Title ?? "Без названия") · <code>@f.ChatId</code> @(f.IsChannel ? "· канал" : "· чат")</span>
+                            <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => UseMaxChatAsync(c, f)">Использовать</button>
+                        </div>
+                    }
+                }
+            }
+        </article>
+    }
+</section>
+
+@code {
+    private const string VkRedirect = "https://oauth.vk.com/blank.html";
+
+    private List<ChannelDto> channels = new();
+    private ChannelForm? form;
+    private bool loading = true, busy;
+    private string? error, message;
+    private int? confirmDelete, vkFor, maxFor;
+    private string? vkLink, vkRedirect, vkClientId;
+    private List<MaxChatFoundDto> maxFound = new();
+
+    private sealed class ChannelForm
+    {
+        public int? Id { get; set; }
+        public ChannelKind Kind { get; set; } = ChannelKind.Vk;
+        public string Title { get; set; } = "";
+        public string Target { get; set; } = "";
+        public string? Token { get; set; }
+        public string? Proxy { get; set; }
+        public bool RemoveProxy { get; set; }
+        public string? RefreshToken { get; set; }
+        public string? ClientId { get; set; }
+        public string? DeviceId { get; set; }
+        public bool IsEnabled { get; set; } = true;
+        public bool HasToken { get; set; }
+        public bool HasProxy { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        loading = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        try { channels = await Api.ChannelsAsync(); }
+        catch (MailingApiException ex) { error = ex.Message; }
+    }
+
+    private void OpenForm(ChannelDto? c)
+    {
+        error = message = null;
+        form = c is null
+            ? new ChannelForm()
+            : new ChannelForm
+            {
+                Id = c.Id, Kind = c.Kind, Title = c.Title, Target = c.Target, IsEnabled = c.IsEnabled,
+                HasToken = c.HasToken, HasProxy = c.HasProxy,
+            };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (form is null)
+            return;
+        busy = true;
+        error = message = null;
+        try
+        {
+            var dto = new ChannelInputDto
+            {
+                Kind = form.Kind,
+                Title = form.Title,
+                Target = form.Target,
+                IsEnabled = form.IsEnabled,
+                Token = string.IsNullOrWhiteSpace(form.Token) ? null : form.Token,
+                Proxy = form.RemoveProxy ? "" : string.IsNullOrWhiteSpace(form.Proxy) ? null : form.Proxy,
+                RefreshToken = string.IsNullOrWhiteSpace(form.RefreshToken) ? null : form.RefreshToken,
+                ClientId = string.IsNullOrWhiteSpace(form.ClientId) ? null : form.ClientId,
+                DeviceId = string.IsNullOrWhiteSpace(form.DeviceId) ? null : form.DeviceId,
+            };
+            var saved = form.Id is int id ? await Api.UpdateChannelAsync(id, dto) : await Api.CreateChannelAsync(dto);
+            if (saved.HasToken)
+                saved = await Api.CheckChannelAsync(saved.Id);
+            form = null;
+            await LoadAsync();
+            message = saved.CheckOk == true
+                ? $"Канал «{saved.Title}» сохранён и работает."
+                : saved.Kind == ChannelKind.Vk && !saved.HasToken
+                    ? $"Канал «{saved.Title}» сохранён. Теперь «Подключить через VK ID» в его карточке."
+                    : $"Канал «{saved.Title}» сохранён. {saved.CheckMessage}";
+            if (saved.Kind == ChannelKind.Vk && !saved.HasToken)
+                vkFor = saved.Id;
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task CheckAsync(ChannelDto c)
+    {
+        busy = true;
+        error = message = null;
+        try
+        {
+            var checkedChannel = await Api.CheckChannelAsync(c.Id);
+            await LoadAsync();
+            message = checkedChannel.CheckOk == true ? $"«{c.Title}»: канал доступен, можно публиковать." : null;
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteAsync(ChannelDto c)
+    {
+        busy = true;
+        error = message = null;
+        confirmDelete = null;
+        try
+        {
+            await Api.DeleteChannelAsync(c.Id);
+            await LoadAsync();
+            message = $"Канал «{c.Title}» удалён.";
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task VkStartAsync(ChannelDto c)
+    {
+        busy = true;
+        error = message = null;
+        try
+        {
+            var link = await Api.VkAuthStartAsync(c.Id, vkClientId ?? "");
+            vkFor = c.Id;
+            vkLink = link.Url;
+            vkRedirect = null;
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task VkCompleteAsync(ChannelDto c)
+    {
+        busy = true;
+        error = message = null;
+        try
+        {
+            var saved = await Api.VkAuthCompleteAsync(c.Id, vkRedirect ?? "");
+            vkFor = null;
+            vkLink = vkRedirect = null;
+            await LoadAsync();
+            message = saved.CheckOk == true
+                ? $"ВКонтакте подключён: «{saved.RemoteTitle}». Сервер будет сам продлевать доступ."
+                : $"Вход выполнен, но проверка сообщества не прошла: {saved.CheckMessage}";
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task MaxFindAsync(ChannelDto c)
+    {
+        busy = true;
+        error = message = null;
+        try
+        {
+            maxFound = await Api.MaxFindChatsAsync(c.Id);
+            maxFor = c.Id;
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task UseMaxChatAsync(ChannelDto c, MaxChatFoundDto chat)
+    {
+        busy = true;
+        error = message = null;
+        try
+        {
+            await Api.UpdateChannelAsync(c.Id, new ChannelInputDto
+            {
+                Kind = c.Kind,
+                Title = c.Title,
+                Target = chat.ChatId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                IsEnabled = c.IsEnabled,
+            });
+            var checkedChannel = await Api.CheckChannelAsync(c.Id);
+            maxFor = null;
+            await LoadAsync();
+            message = checkedChannel.CheckOk == true ? $"Канал MAX «{checkedChannel.RemoteTitle}» подключён." : checkedChannel.CheckMessage;
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private static string TargetLabel(ChannelKind kind) => kind switch
+    {
+        ChannelKind.Vk => "Сообщество: адрес или id",
+        ChannelKind.Telegram => "Канал: @имя или id",
+        _ => "id канала MAX",
+    };
+
+    private static string TargetPlaceholder(ChannelKind kind) => kind switch
+    {
+        ChannelKind.Vk => "https://vk.com/regenika",
+        ChannelKind.Telegram => "@regenika",
+        _ => "-71234567890 (кнопка «Найти канал»)",
+    };
+
+    private static string TokenLabel(ChannelKind kind) => kind switch
+    {
+        ChannelKind.Vk => "Токен доступа (обычно не нужен — «Подключить через VK ID» после сохранения)",
+        ChannelKind.Telegram => "Токен бота от @BotFather",
+        _ => "Токен бота MAX",
+    };
+}

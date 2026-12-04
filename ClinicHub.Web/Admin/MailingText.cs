@@ -1,3 +1,4 @@
+using ClinicHub.Core;
 using ClinicHub.Web.Booking;
 
 namespace ClinicHub.Web.Admin;
@@ -5,9 +6,6 @@ namespace ClinicHub.Web.Admin;
 /// <summary>Тексты и форматы панели рассылок: статусы человеческими словами, время по Москве, подсчёт SMS.</summary>
 public static class MailingText
 {
-    /// <summary>Подпись в конце рекламы: без неё пациенту нечем отказаться (закон «О рекламе», ст. 18).</summary>
-    public const string StopSuffix = " Отказ: СТОП";
-
     public static string When(DateTime? utc)
     {
         if (utc is not DateTime u)
@@ -75,14 +73,20 @@ public static class MailingText
         };
     }
 
-    /// <summary>Как увидит пациент: {Имя} → пример имени.</summary>
-    public static string Preview(string text, string name, bool marketing) =>
-        (text.Replace("{Имя}", name, StringComparison.OrdinalIgnoreCase).Replace("{name}", name, StringComparison.OrdinalIgnoreCase)
-         + (marketing && text.Length > 0 && !text.Contains("СТОП", StringComparison.OrdinalIgnoreCase) ? StopSuffix : "")).Trim();
+    /// <summary>
+    /// Как увидит пациент: {Имя} → пример имени, к рекламе — подпись клиники (<see cref="SmsFooter"/>).
+    /// footer — подпись из настроек; null — стандартная.
+    /// </summary>
+    public static string Preview(string text, string name, bool marketing, string? footer) =>
+        ForSend(text, marketing, footer)
+            .Replace("{Имя}", name, StringComparison.OrdinalIgnoreCase)
+            .Replace("{name}", name, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Текст для отправки: метка {Имя} понятна серверу, «Отказ: СТОП» — в рекламе обязательно.</summary>
-    public static string ForSend(string text, bool marketing) =>
-        (text.Trim() + (marketing && !text.Contains("СТОП", StringComparison.OrdinalIgnoreCase) ? StopSuffix : "")).Trim();
+    /// <summary>
+    /// Текст для отправки: метка {Имя} понятна серверу. К рекламе добавляется подпись с тем, как отказаться, —
+    /// она обязательна; не добавляется только если в самом тексте уже названо слово для отказа.
+    /// </summary>
+    public static string ForSend(string text, bool marketing, string? footer) => SmsFooter.Apply(text, footer, marketing);
 
     public static string Plural(int n, string one, string few, string many)
     {

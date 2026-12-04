@@ -8,6 +8,8 @@ using ClinicHub.Api.Modules.Consents;
 using ClinicHub.Api.Modules.Integrations.Cards;
 using ClinicHub.Api.Modules.Integrations.Dikidi;
 using ClinicHub.Api.Modules.Messaging.Scenarios;
+using ClinicHub.Api.Modules.Publishing;
+using ClinicHub.Api.Modules.Publishing.Connectors;
 using ClinicHub.Api.Modules.Visits;
 using ClinicHub.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -114,6 +116,18 @@ builder.Services.AddHostedService<DikidiWorker>();
 builder.Services.AddSingleton<CardsSyncState>();
 builder.Services.AddScoped<CardsRunner>();
 builder.Services.AddHostedService<CardsWorker>();
+// Медиа-центр (ADR-0018): публикации в ВКонтакте, Telegram и MAX. Журналы запросов у этого клиента выключены:
+// в адресе запроса Telegram стоит токен бота.
+builder.Services.AddHttpClient(PublishingHttp.ClientName, c => c.Timeout = PublishingHttp.Timeout).RemoveAllLoggers();
+builder.Services.AddSingleton<IPublishingHttp, PublishingHttp>();
+builder.Services.AddSingleton(new ChannelSecretProtector(ChannelSecretProtector.CreateProvider(builder.Configuration, builder.Environment)));
+builder.Services.AddSingleton<IChannelConnector, VkConnector>();
+builder.Services.AddSingleton<IChannelConnector, TelegramConnector>();
+builder.Services.AddSingleton<IChannelConnector, MaxConnector>();
+builder.Services.AddSingleton<VkAuthSessions>();
+builder.Services.AddSingleton<PublishingSignal>();
+builder.Services.AddScoped<PublishingDispatcher>();
+builder.Services.AddHostedService<PublishingWorker>();
 builder.Services.AddHostedService<SchedulerWorker>();
 builder.Services.AddHostedService<AutoRuleWorker>();
 builder.Services.AddHostedService<LanDiscoveryService>();
@@ -215,11 +229,13 @@ app.MapWebhookEndpoints();
 app.MapDashboardEndpoints();
 app.MapAutoRulesEndpoints();
 app.MapMessageTemplatesEndpoints();
+app.MapSettingsEndpoints();
 app.MapCatalogEndpoints();
 app.MapVisitEndpoints();
 app.MapConsentEndpoints();
 app.MapDikidiEndpoints();
 app.MapCardsEndpoints();
+app.MapPublishingEndpoints();
 app.MapScenarioEndpoints();
 
 // Отладка: только с самого компьютера, где запущен сервер (в журнале есть номера и тексты SMS).

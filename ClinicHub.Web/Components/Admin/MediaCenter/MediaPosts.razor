@@ -1,0 +1,206 @@
+@page "/admin/media-center"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@layout AdminLayout
+@implements IDisposable
+@using ClinicHub.Core.Dtos
+@using ClinicHub.Core.Media
+@inject MailingApi Api
+
+@* Медиа-центр (ADR-0018): журнал постов — где вышел, ссылка, ошибка; повтор и отмена. Пока что-то публикуется,
+   страница сама обновляется каждые 10 секунд. *@
+
+<PageTitle>Публикации — медиа-центр</PageTitle>
+
+<section class="stack-lg">
+    <div class="admin-head">
+        <h1 class="h2">Публикации</h1>
+        <div class="m-actions">
+            <a class="btn btn--outline" href="/admin/media-center/kanaly">Каналы</a>
+            <a class="btn btn--primary" href="/admin/media-center/post/new">Новый пост</a>
+        </div>
+    </div>
+    <p class="muted" style="margin: 0">
+        Пост пишется один раз и выходит во все выбранные каналы: ВКонтакте, Telegram, MAX — сразу или в назначенное время.
+        Если площадка временно недоступна, сервер повторит сам; если нужен человек — здесь будет написано, что сделать.
+    </p>
+
+    @if (error is not null)
+    {
+        <div class="form-errors" role="alert">@error</div>
+    }
+    @if (message is not null)
+    {
+        <div class="notice" role="status">@message</div>
+    }
+
+    @if (loading)
+    {
+        <p class="muted">Загружаю…</p>
+    }
+    else
+    {
+        @if (channels.Count == 0)
+        {
+            <div class="notice">Каналы ещё не подключены. <a href="/admin/media-center/kanaly">Подключите</a> сообщество ВКонтакте, Telegram-канал или канал MAX.</div>
+        }
+        else if (channels.Any(c => c.IsEnabled && c.CheckOk == false))
+        {
+            <div class="form-errors">Не все каналы в порядке: @(string.Join(", ", channels.Where(c => c.IsEnabled && c.CheckOk == false).Select(c => "«" + c.Title + "»"))).
+                Подробности — на странице <a href="/admin/media-center/kanaly">«Каналы»</a>.</div>
+        }
+
+        @if (posts.Count == 0)
+        {
+            <p class="muted">Постов пока нет.</p>
+        }
+
+        @foreach (var p in posts)
+        {
+            var (st, css) = MediaText.PostStatus(p);
+            <article class="card stack-sm">
+                <div class="admin-head" style="align-items: flex-start">
+                    <div class="stack-sm" style="flex: 999 1 320px; min-width: 0">
+                        <div class="m-actions">
+                            <span class="m-chip @css">@st</span>
+                            <span class="muted small">
+                                создан @MailingText.When(p.CreatedAt)@(string.IsNullOrEmpty(p.CreatedBy) ? "" : ", " + p.CreatedBy)
+                                @if (p.MediaCount > 0)
+                                {
+                                    <span> · фото: @p.MediaCount</span>
+                                }
+                            </span>
+                        </div>
+                        @if (p.Text.Length > 0)
+                        {
+                            <div class="m-bubble" style="max-width: 640px">@MediaText.Excerpt(p.Text)</div>
+                        }
+                    </div>
+                    <div class="m-actions">
+                        @if (MediaText.CanEdit(p))
+                        {
+                            <a class="btn btn--outline btn--sm" href="/admin/media-center/post/@p.Id">Изменить</a>
+                        }
+                        @if (MediaText.IsActive(p))
+                        {
+                            <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => CancelPostAsync(p)">Отменить</button>
+                        }
+                        @if (MediaText.CanDelete(p))
+                        {
+                            <button type="button" class="btn btn--outline btn--sm" style="color: var(--danger)" disabled="@busy" @onclick="() => confirmDelete = p.Id">Удалить</button>
+                        }
+                    </div>
+                </div>
+
+                @if (confirmDelete == p.Id)
+                {
+                    <div class="notice m-actions" role="alert">
+                        <span style="flex: 1 1 260px">Удалить пост из панели? Никуда он не выходил.</span>
+                        <button type="button" class="btn btn--danger btn--sm" @onclick="() => DeleteAsync(p)">Удалить</button>
+                        <button type="button" class="btn btn--outline btn--sm" @onclick="() => confirmDelete = null">Не надо</button>
+                    </div>
+                }
+
+                @if (p.Targets.Count > 0)
+                {
+                    <ul class="m-list">
+                        @foreach (var t in p.Targets)
+                        {
+                            var (tst, tcss) = MediaText.TargetStatus(t, p);
+                            <li>
+                                <div class="m-list__row" style="flex-wrap: wrap">
+                                    <span class="m-chip m-chip--auto" title="@MediaText.Kind(t.Kind)">@MediaText.KindShort(t.Kind)</span>
+                                    <span style="flex: 1 1 160px; min-width: 0">@t.ChannelTitle</span>
+                                    <span class="m-chip @tcss">@tst</span>
+                                    @if (t.Url is not null)
+                                    {
+                                        <a class="small" href="@t.Url" target="_blank" rel="noopener">Открыть пост</a>
+                                    }
+                                    @if (t.Status is PostTargetStatus.Failed or PostTargetStatus.Uncertain)
+                                    {
+                                        <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => RetryAsync(t)">Повторить</button>
+                                    }
+                                    @if (t.Status == PostTargetStatus.Waiting && p.Status != PostStatus.Draft)
+                                    {
+                                        <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => CancelTargetAsync(t)">Не публиковать сюда</button>
+                                    }
+                                    @if (t.Error is not null && t.Status != PostTargetStatus.Sent)
+                                    {
+                                        <div class="small @(t.Status == PostTargetStatus.Waiting ? "muted" : "form-errors")" style="flex: 1 1 100%">@t.Error</div>
+                                    }
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </article>
+        }
+    }
+</section>
+
+@code {
+    private List<PostDto> posts = new();
+    private List<ChannelDto> channels = new();
+    private bool loading = true, busy;
+    private string? error, message;
+    private int? confirmDelete;
+    private Timer? timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        loading = false;
+        timer = new Timer(_ => InvokeAsync(RefreshIfActiveAsync), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            posts = await Api.MediaPostsAsync();
+            channels = await Api.ChannelsAsync();
+            error = null;
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+    }
+
+    private async Task RefreshIfActiveAsync()
+    {
+        if (busy || !posts.Any(MediaText.IsActive))
+            return;
+        try
+        {
+            posts = await Api.MediaPostsAsync();
+            StateHasChanged();
+        }
+        catch (MailingApiException) { /* покажем при следующем действии */ }
+    }
+
+    private async Task RunAsync(Func<Task> action, string? done = null)
+    {
+        busy = true;
+        error = message = null;
+        try
+        {
+            await action();
+            await LoadAsync();
+            message = done;
+        }
+        catch (MailingApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private Task RetryAsync(PostTargetDto t) => RunAsync(() => Api.RetryMediaTargetAsync(t.Id), $"«{t.ChannelTitle}»: пост снова в очереди.");
+
+    private Task CancelTargetAsync(PostTargetDto t) => RunAsync(() => Api.CancelMediaTargetAsync(t.Id), $"В «{t.ChannelTitle}» этот пост не выйдет.");
+
+    private Task CancelPostAsync(PostDto p) => RunAsync(() => Api.CancelMediaPostAsync(p.Id), "Публикация отменена. Что уже вышло — осталось на площадках.");
+
+    private Task DeleteAsync(PostDto p)
+    {
+        confirmDelete = null;
+        return RunAsync(() => Api.DeleteMediaPostAsync(p.Id), "Пост удалён.");
+    }
+
+    public void Dispose() => timer?.Dispose();
+}
