@@ -173,7 +173,8 @@ public sealed class VkConnector(IPublishingHttp http, TimeProvider time) : IChan
             using var request = new HttpRequestMessage(HttpMethod.Post, uploadUrl) { Content = form };
             using var response = await PublishingNet.SendAsync(client, request, Platform, publishes: false, ct);
             var root = await ReadJsonAsync(response);
-            var photoJson = root.TryGetProperty("photo", out var p) ? p.GetString() : null;
+            var photoJson = !root.TryGetProperty("photo", out var p) ? null
+                : p.ValueKind == JsonValueKind.String ? p.GetString() : p.GetRawText();
             if (string.IsNullOrEmpty(photoJson) || photoJson == "[]" || !root.TryGetProperty("server", out var server)
                 || !root.TryGetProperty("hash", out var hash))
             {

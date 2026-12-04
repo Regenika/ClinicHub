@@ -174,13 +174,14 @@ public sealed class MaxConnector(IPublishingHttp http, TimeProvider time) : ICha
             catch (JsonException) { }
         }
 
-        var code = parsed && root.ValueKind == JsonValueKind.Object && root.TryGetProperty("code", out var c) ? c.GetString() : null;
-        var message = parsed && root.ValueKind == JsonValueKind.Object && root.TryGetProperty("message", out var m) ? m.GetString() : null;
-        var failedOk = parsed && root.ValueKind == JsonValueKind.Object
-                       && root.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.False;
-
+        var isObject = parsed && root.ValueKind == JsonValueKind.Object;
+        var failedOk = isObject && root.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.False;
         if (response.IsSuccessStatusCode && !failedOk)
             return parsed ? root : default;
+
+        // Ошибка: { "code": "...", "message": "..." }. У успешного ответа «message» — объект сообщения, поэтому строки берём только здесь.
+        var code = isObject && root.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+        var message = isObject && root.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
 
         if (code == "attachment.not.ready")
             throw new NotReadyException();
