@@ -91,6 +91,27 @@ public sealed class MailingApi(HttpClient http, MailingApiOptions options, Authe
 
     public Task<List<CatalogServiceRef>> ServicesAsync() => GetAsync<List<CatalogServiceRef>>("api/catalog/admin/services");
 
+    // ── медиа-центр: каналы и посты (ADR-0018) ────────────────────────────────
+    public Task<List<ChannelDto>> ChannelsAsync() => GetAsync<List<ChannelDto>>("api/publishing/channels");
+    public Task<ChannelDto> CreateChannelAsync(ChannelInputDto dto) => PostAsync<ChannelDto>("api/publishing/channels", dto);
+    public Task<ChannelDto> UpdateChannelAsync(int id, ChannelInputDto dto) => SendAsync<ChannelDto>(HttpMethod.Put, $"api/publishing/channels/{id}", dto);
+    public Task DeleteChannelAsync(int id) => SendAsync<JsonElement>(HttpMethod.Delete, $"api/publishing/channels/{id}", null);
+    public Task<ChannelDto> CheckChannelAsync(int id) => PostAsync<ChannelDto>($"api/publishing/channels/{id}/check", null);
+    public Task<VkAuthLinkDto> VkAuthStartAsync(int id, string clientId) =>
+        PostAsync<VkAuthLinkDto>($"api/publishing/channels/{id}/vk/start", new VkAuthStartDto { ClientId = clientId });
+    public Task<ChannelDto> VkAuthCompleteAsync(int id, string redirectedUrl) =>
+        PostAsync<ChannelDto>($"api/publishing/channels/{id}/vk/complete", new VkAuthCompleteDto { RedirectedUrl = redirectedUrl });
+    public Task<List<MaxChatFoundDto>> MaxFindChatsAsync(int id) => PostAsync<List<MaxChatFoundDto>>($"api/publishing/channels/{id}/max/find", null);
+
+    public Task<List<PostDto>> MediaPostsAsync(int take = 50) => GetAsync<List<PostDto>>($"api/publishing/posts?take={take}");
+    public Task<PostDto> MediaPostAsync(int id) => GetAsync<PostDto>($"api/publishing/posts/{id}");
+    public Task<MediaPostIdDto> CreateMediaPostAsync(PostInputDto dto) => PostAsync<MediaPostIdDto>("api/publishing/posts", dto);
+    public Task<MediaPostIdDto> UpdateMediaPostAsync(int id, PostInputDto dto) => SendAsync<MediaPostIdDto>(HttpMethod.Put, $"api/publishing/posts/{id}", dto);
+    public Task CancelMediaPostAsync(int id) => PostAsync<JsonElement>($"api/publishing/posts/{id}/cancel", null);
+    public Task DeleteMediaPostAsync(int id) => SendAsync<JsonElement>(HttpMethod.Delete, $"api/publishing/posts/{id}", null);
+    public Task RetryMediaTargetAsync(int id) => PostAsync<JsonElement>($"api/publishing/targets/{id}/retry", null);
+    public Task CancelMediaTargetAsync(int id) => PostAsync<JsonElement>($"api/publishing/targets/{id}/cancel", null);
+
     // ── транспорт ─────────────────────────────────────────────────────────────
     private Task<T> GetAsync<T>(string url) => SendAsync<T>(HttpMethod.Get, url, null);
     private Task<T> PostAsync<T>(string url, object? body) => SendAsync<T>(HttpMethod.Post, url, body);
@@ -158,6 +179,11 @@ public sealed class MailingApi(HttpClient http, MailingApiOptions options, Authe
         throw new MailingApiException(
             $"Нет ключа панели ({options.KeyPath}). Его создаёт сервер рассылок при запуске — проверьте, что он установлен и запущен на этом компьютере.");
     }
+}
+
+public sealed class MediaPostIdDto
+{
+    public int Id { get; set; }
 }
 
 public sealed class AudienceDto

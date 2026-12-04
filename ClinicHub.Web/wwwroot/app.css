@@ -477,3 +477,14 @@ input[type=search], input[type=date], input[type=time], input[type=datetime-loca
     .admin-shell:has(.admin-nav) .admin-main { max-width: 1160px; margin: 0; padding: 36px 40px 64px; }
 }
 .admin-header__user a { white-space: nowrap; }
+
+/* Медиа-центр (ADR-0018): фото поста и счётчики длины текста по площадкам */
+.mc-counters { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+.mc-over { color: var(--danger); font-weight: 600; }
+.mc-photos { display: flex; flex-wrap: wrap; gap: 12px; }
+.mc-photo { position: relative; width: 128px; margin: 0; }
+.mc-photo img, .mc-photo__empty { display: block; width: 128px; height: 128px; object-fit: cover; border-radius: var(--radius-sm); background: var(--photo); }
+.mc-photo__empty { display: grid; place-items: center; font-size: 13px; color: var(--ink-muted); }
+.mc-photo figcaption { margin-top: 4px; font-size: 12px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-photo__remove { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(24, 33, 30, .72); color: #fff; font-size: 14px; line-height: 28px; cursor: pointer; }
+.mc-photo__remove:hover { background: var(--danger); }
