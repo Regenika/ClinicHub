@@ -1,3 +1,4 @@
+using ClinicHub.Api.Services;
 using ClinicHub.Core.Dtos;
 using ClinicHub.Core.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,7 @@ public static class PhonesEndpoints
         group.MapGet("/{id:int}", GetById);
         group.MapPost("/{id:int}/activate", SetActive(true));
         group.MapPost("/{id:int}/deactivate", SetActive(false));
+        group.MapDelete("/{id:int}", Delete);
         group.MapPost("/{id:int}/sim", AddSim);
         group.MapGet("/sim/{simId:int}/balance-log", GetBalanceLog);
         group.MapPost("/sim/{simId:int}/balance", SetBalance);
@@ -86,6 +88,52 @@ public static class PhonesEndpoints
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { phone.Id, phone.IsActive });
         };
+
+    /// <summary>
+    /// Удалить телефон (дубль после переустановки приложения, проданный или сломанный аппарат).
+    /// Телефон на связи не удаляем — он тут же подключится заново. Его SIM и журнал остатков удаляются;
+    /// неотправленные SMS возвращаются в общую очередь, а история отправок остаётся, только без привязки к телефону.
+    /// </summary>
+    private static async Task<IResult> Delete(int id, Data.ClinicHubDbContext db, EventLog events, CancellationToken ct)
+    {
+        var phone = await db.Phones.Include(p => p.SimCards).FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (phone is null)
+            return Results.NotFound();
+        if (phone.IsActive && phone.LastSeenAt is { } seen && seen > DateTime.UtcNow.AddMinutes(-2))
+            return Results.Problem("Телефон сейчас на связи — он сразу подключится снова. Сначала закройте на нём ClinicHub SMS " +
+                "(или удалите приложение) и подождите пару минут.", statusCode: 409);
+
+        var simIds = phone.SimCards.Select(s => s.Id).ToList();
+        var queue = await db.SmsQueue
+            .Where(q => q.PhoneId == id || (q.SimCardId != null && simIds.Contains(q.SimCardId.Value)))
+            .ToListAsync(ct);
+        var returned = 0;
+        foreach (var q in queue)
+        {
+            if (q.Status == QueueItemStatus.Assigned)
+            {
+                q.Status = QueueItemStatus.Pending; // не отправлено — заберёт другой телефон
+                returned++;
+            }
+            q.PhoneId = null;
+            q.SimCardId = null;
+        }
+
+        var logs = await db.SmsLogs
+            .Where(l => l.PhoneId == id || (l.SimCardId != null && simIds.Contains(l.SimCardId.Value)))
+            .ToListAsync(ct);
+        foreach (var l in logs)
+        {
+            l.PhoneId = null;
+            l.SimCardId = null;
+        }
+
+        db.Phones.Remove(phone);
+        await db.SaveChangesAsync(ct);
+        events.Write("Телефон", $"Удалён «{phone.PhoneNumber}» (#{phone.Id}), SIM: " +
+            $"{string.Join(", ", phone.SimCards.Select(s => s.Number))}; в очередь возвращено SMS: {returned}.");
+        return Results.Ok(new { Returned = returned });
+    }
 
     private static async Task<IResult> AddSim(
         int id,
