@@ -48,6 +48,8 @@ function Log($text) {
     Add-Content -Path $log -Value $line -Encoding UTF8
     Write-Host $text
 }
+# Любая необработанная ошибка — в журнал, а не только на экран.
+trap { Log "ОШИБКА: $($_.Exception.Message)"; break }
 
 function Get-ServiceEnv {
     $v = (Get-ItemProperty $ServiceKey -Name Environment -ErrorAction SilentlyContinue).Environment
@@ -145,7 +147,9 @@ Set-PAServer LE_PROD
 Get-NetFirewallRule -DisplayName $AcmeFirewallRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 New-NetFirewallRule -DisplayName $AcmeFirewallRule -Direction Inbound -Protocol TCP -LocalPort 80 `
     -Action Allow -Profile Any -RemoteAddress Any | Out-Null
-$cert = Get-PACertificate $Domain -ErrorAction SilentlyContinue
+# На чистой установке учётной записи ACME ещё нет, и Get-PACertificate тогда бросает ошибку.
+$cert = $null
+if (Get-PAAccount) { $cert = Get-PACertificate $Domain -ErrorAction SilentlyContinue }
 if (-not $cert) {
     Log "Запрашиваю сертификат Let's Encrypt для $Domain (проверка по HTTP через порт 80, около минуты)"
     $cert = New-PACertificate $Domain -AcceptTOS -Plugin WebSelfHost -PluginArgs @{ WSHPort = 80; WSHTimeout = 120 } -Force
