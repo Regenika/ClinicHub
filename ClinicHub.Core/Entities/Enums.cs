@@ -25,6 +25,11 @@ public enum RequestStatus
     Rejected,
     /// <summary>На паузе: неотправленные ждут, пока рассылку не продолжат (веб-панель, ADR-0012).</summary>
     Paused,
+    /// <summary>
+    /// Текст изменили: неотправленные ушли в новую версию (<see cref="SmsRequest.ReplacedById"/>), уже отправленное
+    /// осталось в этой. Не «остановлена» — рассылка продолжается новой версией.
+    /// </summary>
+    Edited,
 }
 
 /// <summary>
@@ -56,6 +61,8 @@ public enum RecipientStatus
     Failed,
     /// <summary>Не отправлено по правилам: нет согласия на рекламу, пациент отписан и т. п. Причина — в SkipReason.</summary>
     Skipped,
+    /// <summary>Не отправлено этим текстом: рассылку изменили, сообщение уйдёт в новой версии (SmsRequest.ReplacedById).</summary>
+    Replaced,
 }
 
 public enum QueueItemStatus

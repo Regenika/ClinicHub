@@ -44,6 +44,8 @@ public sealed class MailingApi(HttpClient http, MailingApiOptions options, Authe
     public Task PauseAsync(int id) => PostAsync<JsonElement>($"api/requests/{id}/pause", null);
     public Task ResumeAsync(int id) => PostAsync<JsonElement>($"api/requests/{id}/resume", null);
     public Task CancelAsync(int id) => PostAsync<JsonElement>($"api/requests/{id}/cancel", null);
+    public Task<ChangeRequestTextResultDto> ChangeTextAsync(int id, string text) =>
+        PostAsync<ChangeRequestTextResultDto>($"api/requests/{id}/text", new ChangeRequestTextDto { TextTemplate = text });
     public Task SendNowAsync(int id) => PostAsync<JsonElement>($"api/requests/{id}/send-now", null);
     public Task<List<RecipientLogDto>> LogAsync(string? status = null, int? patientId = null, int? requestId = null, int take = 200) =>
         GetAsync<List<RecipientLogDto>>($"api/requests/recipients?take={take}"
@@ -78,9 +80,11 @@ public sealed class MailingApi(HttpClient http, MailingApiOptions options, Authe
     public Task<List<ScenarioDto>> ScenariosAsync() => GetAsync<List<ScenarioDto>>("api/scenarios");
     public Task<ScenarioDto> CreateScenarioAsync(ScenarioInputDto dto) => PostAsync<ScenarioDto>("api/scenarios", dto);
     public Task UpdateScenarioAsync(int id, ScenarioInputDto dto) => SendAsync<JsonElement>(HttpMethod.Put, $"api/scenarios/{id}", dto);
+    public Task DeleteScenarioAsync(int id) => SendAsync<JsonElement>(HttpMethod.Delete, $"api/scenarios/{id}", null);
     public Task<List<AutoRuleDto>> AutoRulesAsync() => GetAsync<List<AutoRuleDto>>("api/auto-rules");
     public Task<AutoRuleDto> CreateAutoRuleAsync(AutoRuleInputDto dto) => PostAsync<AutoRuleDto>("api/auto-rules", dto);
     public Task UpdateAutoRuleAsync(int id, AutoRuleInputDto dto) => SendAsync<JsonElement>(HttpMethod.Put, $"api/auto-rules/{id}", dto);
+    public Task DeleteAutoRuleAsync(int id) => SendAsync<JsonElement>(HttpMethod.Delete, $"api/auto-rules/{id}", null);
     public Task<DikidiHistoryDto> DikidiHistoryAsync(DateOnly from, DateOnly to) =>
         PostAsync<DikidiHistoryDto>($"api/integrations/dikidi/history?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}", null);
 

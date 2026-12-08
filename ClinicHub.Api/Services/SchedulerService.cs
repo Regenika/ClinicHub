@@ -450,10 +450,7 @@ public class SchedulerService
             var requests = await db.SmsRequests.Include(r => r.Recipients)
                 .Where(r => ids.Contains(r.Id)).ToListAsync(ct);
             foreach (var request in requests)
-            {
-                if (RequestOutcome.Final(request.Recipients) is { } final)
-                    request.Status = final;
-            }
+                RequestOutcome.Settle(request);
         }
         return skipped;
     }

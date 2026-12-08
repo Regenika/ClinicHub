@@ -55,7 +55,17 @@
                     <div class="m-log__what">
                         <div class="small">@r.RequestTitle · @MailingText.Purpose(r.Purpose)</div>
                         <div class="muted small m-log__text">@r.MessageText</div>
-                        @if (Why(r) is { } why)
+                        @if (r.Status == "Replaced")
+                        {
+                            <div class="small">
+                                Не ушло этим текстом: рассылку изменили.
+                                @if (r.ReplacedByRequestId is int next)
+                                {
+                                    <a href="@($"/admin/sms/zhurnal?request={next}")">Новая версия →</a>
+                                }
+                            </div>
+                        }
+                        else if (Why(r) is { } why)
                         {
                             <div class="small" style="color: var(--danger)">@why</div>
                         }
@@ -77,7 +87,7 @@
 @code {
     private const int Take = 300;
     private static readonly (string?, string)[] Filters =
-        [(null, "Все"), ("Sent", "Отправлено"), ("Pending", "Ждут"), ("Failed", "Не ушло"), ("Skipped", "Пропущено")];
+        [(null, "Все"), ("Sent", "Отправлено"), ("Pending", "Ждут"), ("Failed", "Не ушло"), ("Skipped", "Пропущено"), ("Replaced", "Текст изменён")];
 
     [SupplyParameterFromQuery(Name = "status")] private string? StatusQuery { get; set; }
     [SupplyParameterFromQuery(Name = "request")] private int? RequestFilter { get; set; }
@@ -93,9 +103,16 @@
         : rows.Where(r => (r.PatientName ?? "").Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)
                           || r.Phone.Contains(search.Trim().Replace(" ", ""), StringComparison.Ordinal)).ToList();
 
-    protected override async Task OnInitializedAsync()
+    private (int?, int?)? loadedFor;
+
+    protected override void OnInitialized() => status = StatusQuery;
+
+    // Ссылки «Новая версия →» и «Показать все» ведут на эту же страницу с другим ?request= — перечитываем журнал.
+    protected override async Task OnParametersSetAsync()
     {
-        status = StatusQuery;
+        if (loadedFor == (RequestFilter, PatientFilter))
+            return;
+        loadedFor = (RequestFilter, PatientFilter);
         await LoadAsync();
     }
 

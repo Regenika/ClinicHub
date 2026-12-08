@@ -39,29 +39,110 @@
         {
             @foreach (var s in scenarios)
             {
+                var key = "s" + s.Id;
                 <article class="card admin-head" style="align-items: flex-start">
                     <div class="stack-sm" style="flex: 999 1 320px; min-width: 0">
                         <div class="m-actions"><h2 class="h3">@s.Name</h2><span class="m-chip m-chip--auto">Автоматическая</span><span class="m-chip @(s.IsActive ? "m-chip--ok" : "")">@(s.IsActive ? "Включена" : "Выключена")</span></div>
                         <div class="muted small">@ScenarioWhen(s) · @MailingText.Purpose(s.Purpose)</div>
-                        @if (s.Steps.FirstOrDefault() is { } step)
+                        @if (editing != key)
                         {
-                            <div class="m-bubble" style="max-width: 560px">@step.Text.Replace("{name}", "Анна Смирнова")</div>
+                            @foreach (var step in s.Steps.OrderBy(x => x.Order))
+                            {
+                                <div class="m-bubble" style="max-width: 560px">@Sample(step.Text)</div>
+                            }
                         }
                     </div>
-                    <button type="button" class="m-switch @(s.IsActive ? "m-switch--on" : "")" aria-pressed="@s.IsActive"
-                            aria-label="@SwitchLabel(s.Name, s.IsActive)" disabled="@busy" @onclick="() => ToggleScenarioAsync(s)"></button>
+                    <div class="m-actions">
+                        <button type="button" class="m-switch @(s.IsActive ? "m-switch--on" : "")" aria-pressed="@s.IsActive"
+                                aria-label="@SwitchLabel(s.Name, s.IsActive)" disabled="@busy" @onclick="() => ToggleScenarioAsync(s)"></button>
+                        @if (editing != key)
+                        {
+                            <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => EditScenario(s)">Изменить</button>
+                            <button type="button" class="btn btn--outline btn--sm" style="color: var(--danger)" disabled="@busy" @onclick="() => confirmDelete = key">Удалить</button>
+                        }
+                    </div>
+                    @if (editing == key)
+                    {
+                        <div class="stack-sm" style="flex: 1 1 100%">
+                            <div class="field">
+                                <label for="ed-name">Название</label>
+                                <input id="ed-name" type="text" @bind="editName" maxlength="200" />
+                            </div>
+                            @for (var idx = 0; idx < stepTexts.Count; idx++)
+                            {
+                                var i = idx;
+                                @if (stepTexts.Count > 1)
+                                {
+                                    <div class="small"><b>Сообщение @(i + 1) из @stepTexts.Count</b></div>
+                                }
+                                <TemplatePicker Templates="templates" Text="@stepTexts[i]" TextChanged="@((string t) => stepTexts[i] = t)"
+                                                SelectedId="@stepTpl[i]" SelectedIdChanged="@((string t) => stepTpl[i] = t)"
+                                                Marketing="@(s.Purpose == "Marketing")" Footer="@footer" IdPrefix="@($"ed-{key}-{i}")" Notify="@((string n) => message = n)" />
+                                <div class="m-bubble" style="max-width: 560px">@MailingText.Preview(stepTexts[i], "Анна Смирнова", s.Purpose == "Marketing", footer)</div>
+                            }
+                            <p class="muted small">Новый текст получат все, кому сообщение ещё не ушло, в том числе уже запланированные напоминания (кроме поправленных вручную). Отправленные остаются в журнале как были.</p>
+                            <div class="m-actions">
+                                <button type="button" class="btn btn--primary btn--sm" disabled="@busy" @onclick="() => SaveScenarioAsync(s)">Сохранить</button>
+                                <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="CloseEditor">Отмена</button>
+                            </div>
+                        </div>
+                    }
+                    @if (confirmDelete == key)
+                    {
+                        <div class="notice m-actions" role="alert" style="flex: 1 1 100%">
+                            <span style="flex: 1 1 260px">Удалить «@s.Name»? Запланированные сообщения не уйдут. Уже отправленные останутся в журнале.</span>
+                            <button type="button" class="btn btn--danger btn--sm" disabled="@busy" @onclick="() => DeleteScenarioAsync(s)">Удалить</button>
+                            <button type="button" class="btn btn--outline btn--sm" @onclick="() => confirmDelete = null">Не надо</button>
+                        </div>
+                    }
                 </article>
             }
             @foreach (var r in rules)
             {
+                var key = "a" + r.Id;
                 <article class="card admin-head" style="align-items: flex-start">
                     <div class="stack-sm" style="flex: 999 1 320px; min-width: 0">
                         <div class="m-actions"><h2 class="h3">@r.Name</h2><span class="m-chip m-chip--auto">Автоматическая</span><span class="m-chip @(r.IsActive ? "m-chip--ok" : "")">@(r.IsActive ? "Включена" : "Выключена")</span></div>
                         <div class="muted small">В день рождения в @Hm(r.SendTime) · @MailingText.Purpose(r.Purpose)</div>
-                        <div class="m-bubble" style="max-width: 560px">@r.TextTemplate.Replace("{name}", "Анна Смирнова")</div>
+                        @if (editing != key)
+                        {
+                            <div class="m-bubble" style="max-width: 560px">@Sample(r.TextTemplate)</div>
+                        }
                     </div>
-                    <button type="button" class="m-switch @(r.IsActive ? "m-switch--on" : "")" aria-pressed="@r.IsActive"
-                            aria-label="@SwitchLabel(r.Name, r.IsActive)" disabled="@busy" @onclick="() => ToggleRuleAsync(r)"></button>
+                    <div class="m-actions">
+                        <button type="button" class="m-switch @(r.IsActive ? "m-switch--on" : "")" aria-pressed="@r.IsActive"
+                                aria-label="@SwitchLabel(r.Name, r.IsActive)" disabled="@busy" @onclick="() => ToggleRuleAsync(r)"></button>
+                        @if (editing != key)
+                        {
+                            <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => EditRule(r)">Изменить</button>
+                            <button type="button" class="btn btn--outline btn--sm" style="color: var(--danger)" disabled="@busy" @onclick="() => confirmDelete = key">Удалить</button>
+                        }
+                    </div>
+                    @if (editing == key)
+                    {
+                        <div class="stack-sm" style="flex: 1 1 100%">
+                            <div class="field">
+                                <label for="ed-name">Название</label>
+                                <input id="ed-name" type="text" @bind="editName" maxlength="200" />
+                            </div>
+                            <TemplatePicker Templates="templates" @bind-Text="editText" @bind-SelectedId="editTpl"
+                                            Marketing="@(r.Purpose == "Marketing")" Footer="@footer" IdPrefix="@($"ed-{key}")" Notify="@((string n) => message = n)" />
+                            <div class="m-bubble" style="max-width: 560px">@MailingText.Preview(editText, "Анна Смирнова", r.Purpose == "Marketing", footer)</div>
+                            <p class="muted small">Новый текст уйдёт со следующего дня рождения. Уже отправленные поздравления остаются в журнале как были.</p>
+                            <div class="m-actions">
+                                <button type="button" class="btn btn--primary btn--sm" disabled="@busy" @onclick="() => SaveRuleAsync(r)">Сохранить</button>
+                                <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="CloseEditor">Отмена</button>
+                            </div>
+                        </div>
+                    }
+                    @if (confirmDelete == key)
+                    {
+                        <div class="notice m-actions" role="alert" style="flex: 1 1 100%">
+                            <span style="flex: 1 1 260px">Удалить «@r.Name»? Поздравления больше не будут уходить. Уже отправленные останутся в журнале.</span>
+                            <button type="button" class="btn btn--danger btn--sm" disabled="@busy" @onclick="() => DeleteRuleAsync(r)">Удалить</button>
+                            <button type="button" class="btn btn--outline btn--sm" @onclick="() => confirmDelete = null">Не надо</button>
+                        </div>
+                    }
                 </article>
             }
             @if (scenarios.Count == 0 && rules.Count == 0 && tab == "auto")
@@ -74,15 +155,40 @@
             @foreach (var r in requests)
             {
                 var (st, css) = MailingText.RequestStatus(r.Status);
-                var done = r.SentCount + r.FailedCount + r.SkippedCount;
+                var done = r.SentCount + r.FailedCount + r.SkippedCount + r.ReplacedCount;
                 var pct = r.RecipientCount == 0 ? 0 : done * 100 / r.RecipientCount;
-                <article class="card admin-head" style="align-items: flex-start">
+                var key = "r" + r.Id;
+                <article class="card admin-head" style="align-items: flex-start" id="@($"r-{r.Id}")">
                     <div class="stack-sm" style="flex: 999 1 320px; min-width: 0">
-                        <div class="m-actions"><h2 class="h3">@r.Title</h2><span class="m-chip">Разовая</span><span class="m-chip @css">@st</span></div>
+                        <div class="m-actions">
+                            <h2 class="h3">@r.Title</h2><span class="m-chip">Разовая</span><span class="m-chip @css">@st</span>
+                            @if (r.PreviousVersionId is not null)
+                            {
+                                <span class="m-chip">Новая версия</span>
+                            }
+                        </div>
                         <div class="muted small">
                             @MailingText.When(r.CreatedAt) · @MailingText.Purpose(r.Purpose) ·
                             @Progress(r)
                         </div>
+                        @if (r.Status == "Edited")
+                        {
+                            <div class="small">
+                                Текст изменён @MailingText.When(r.ReplacedAt) — остальным сообщение уходит новой версией.
+                                @if (r.ReplacedById is int next)
+                                {
+                                    <a href="@VersionLink(next)">Новая версия →</a>
+                                }
+                            </div>
+                        }
+                        @if (r.PreviousVersionId is int prev)
+                        {
+                            <div class="small">Создана изменением текста. <a href="@VersionLink(prev)">← Прежний текст</a></div>
+                        }
+                        @if (editing != key && !string.IsNullOrWhiteSpace(r.TextTemplate))
+                        {
+                            <div class="m-bubble" style="max-width: 560px">@Sample(r.TextTemplate)</div>
+                        }
                         @if (MailingText.IsRunning(r.Status) || r.Status == "Paused")
                         {
                             <div class="m-bar" style="max-width: 520px"><span style="width: @pct%"></span></div>
@@ -97,12 +203,32 @@
                         {
                             <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => ResumeAsync(r)">Продолжить</button>
                         }
+                        @if (MailingText.CanChangeText(r.Status) && editing != key)
+                        {
+                            <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => EditRequest(r)">Изменить текст</button>
+                        }
                         @if (MailingText.IsRunning(r.Status) || r.Status == "Paused")
                         {
                             <button type="button" class="btn btn--outline btn--sm" style="color: var(--danger)" disabled="@busy" @onclick="() => AskStop(r)">Остановить</button>
                         }
                         <a class="btn btn--outline btn--sm" href="@JournalLink(r)">Кому ушло</a>
                     </div>
+                    @if (editing == key)
+                    {
+                        <div class="stack-sm" style="flex: 1 1 100%">
+                            <TemplatePicker Templates="templates" @bind-Text="editText" @bind-SelectedId="editTpl"
+                                            Marketing="@(r.Purpose == "Marketing")" Footer="@footer" IdPrefix="@($"ed-{key}")" Notify="@((string n) => message = n)" />
+                            <div class="m-bubble" style="max-width: 560px">@MailingText.Preview(editText, "Анна Смирнова", r.Purpose == "Marketing", footer)</div>
+                            <p class="muted small">
+                                Уже отправленные (@r.SentCount) останутся как были. Остальным уйдёт новый текст — это будет новая версия рассылки,
+                                а эта в списке и журнале станет «Изменена» со ссылкой на новую. Сообщения, которые телефон уже взял в отправку, отозвать нельзя — они уйдут прежним текстом.
+                            </p>
+                            <div class="m-actions">
+                                <button type="button" class="btn btn--primary btn--sm" disabled="@busy" @onclick="() => SaveRequestTextAsync(r)">Сохранить новый текст</button>
+                                <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="CloseEditor">Отмена</button>
+                            </div>
+                        </div>
+                    }
                     @if (confirmStop == r.Id)
                     {
                         <div class="notice m-actions" role="alert" style="flex: 1 1 100%">
@@ -129,15 +255,28 @@
     private List<SmsRequestOutDto> requests = new();
     private List<ScenarioDto> scenarios = new();
     private List<AutoRuleDto> rules = new();
+    private List<MessageTemplateDto> templates = new();
+    private string? footer;
     private bool loading = true, busy;
     private int? confirmStop;
     private string? error, message;
+
+    // Правка: какая карточка открыта («r12» — разовая, «s3» — сценарий, «a5» — день рождения) и что в полях.
+    private string? editing, confirmDelete;
+    private string editName = "", editText = "", editTpl = "";
+    private List<string> stepTexts = new(), stepTpl = new();
 
     protected override async Task OnInitializedAsync()
     {
         if (TabQuery is "once" or "auto")
             tab = TabQuery;
         await LoadAsync();
+        try
+        {
+            templates = (await Api.TemplatesAsync()).Where(t => t.IsActive).OrderBy(t => t.Name).ToList();
+            footer = await Api.SmsFooterTextAsync();
+        }
+        catch (MailingApiException) { /* без шаблонов править всё равно можно — своим текстом */ }
     }
 
     private async Task LoadAsync()
@@ -161,14 +300,25 @@
         _ => s.Trigger,
     };
 
+    /// <summary>Как увидит пациент: метка имени — пример имени.</summary>
+    private static string Sample(string text) => text
+        .Replace("{name}", "Анна Смирнова", StringComparison.OrdinalIgnoreCase)
+        .Replace("{Имя}", "Анна Смирнова", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>В полях правки метка имени — как в мастере, «{Имя}»; сервер автоматических рассылок понимает «{name}».</summary>
+    private static string ForEditor(string text) => text.Replace("{name}", "{Имя}", StringComparison.OrdinalIgnoreCase);
+    private static string ForServer(string text) => text.Replace("{Имя}", "{name}", StringComparison.OrdinalIgnoreCase);
+
     private void AskStop(SmsRequestOutDto r) => confirmStop = r.Id;
     private static string SwitchLabel(string name, bool on) => name + (on ? ": выключить" : ": включить");
     private static string Hm(TimeSpan t) => t.ToString(@"hh\:mm");
     private static string JournalLink(SmsRequestOutDto r) => "/admin/sms/zhurnal?request=" + r.Id;
+    private string VersionLink(int id) => requests.Any(x => x.Id == id) ? $"/admin/sms/rassylki?tab={tab}#r-{id}" : "/admin/sms/zhurnal?request=" + id;
     private static string Progress(SmsRequestOutDto r) =>
         $"отправлено {r.SentCount} из {r.RecipientCount}"
         + (r.SkippedCount > 0 ? $", пропущено {r.SkippedCount}" : "")
-        + (r.FailedCount > 0 ? $", не ушло {r.FailedCount}" : "");
+        + (r.FailedCount > 0 ? $", не ушло {r.FailedCount}" : "")
+        + (r.ReplacedCount > 0 ? $", перешло в новую версию {r.ReplacedCount}" : "");
     private Task PauseAsync(SmsRequestOutDto r) => RunAsync(() => Api.PauseAsync(r.Id), $"«{r.Title}» на паузе.");
     private Task ResumeAsync(SmsRequestOutDto r) => RunAsync(() => Api.ResumeAsync(r.Id), $"«{r.Title}» продолжается.");
     private Task StopAsync(SmsRequestOutDto r) => RunAsync(() => Api.CancelAsync(r.Id), $"«{r.Title}» остановлена.");
@@ -188,20 +338,109 @@
         finally { busy = false; }
     }
 
+    private void CloseEditor()
+    {
+        editing = null;
+        error = null;
+    }
+
+    private void Open(string key, string name, string text)
+    {
+        editing = key;
+        confirmDelete = null;
+        confirmStop = null;
+        error = message = null;
+        editName = name;
+        editText = text;
+        editTpl = "";
+    }
+
+    // ── разовая: новый текст = новая версия ─────────────────────────────────
+
+    private void EditRequest(SmsRequestOutDto r) => Open("r" + r.Id, r.Title, r.TextTemplate ?? "");
+
+    private async Task SaveRequestTextAsync(SmsRequestOutDto r)
+    {
+        if (string.IsNullOrWhiteSpace(editText)) { error = "Напишите текст или выберите шаблон."; return; }
+        var text = MailingText.ForSend(editText, r.Purpose == "Marketing", footer);
+        ChangeRequestTextResultDto? result = null;
+        await RunAsync(async () => result = await Api.ChangeTextAsync(r.Id, text), "");
+        if (result is null)
+            return;
+        editing = null;
+        message = $"Текст «{r.Title}» изменён: {result.Moved} {MailingText.Plural(result.Moved, "сообщение уйдёт", "сообщения уйдут", "сообщений уйдут")} новым текстом."
+                  + (result.AlreadyOnPhones > 0 ? $" {result.AlreadyOnPhones} телефон уже взял в отправку — они уйдут прежним текстом." : "");
+    }
+
+    // ── автоматические: правка на месте и удаление ──────────────────────────
+
+    private void EditScenario(ScenarioDto s)
+    {
+        Open("s" + s.Id, s.Name, "");
+        var steps = s.Steps.OrderBy(x => x.Order).ToList();
+        stepTexts = steps.Select(x => ForEditor(x.Text)).ToList();
+        stepTpl = steps.Select(_ => "").ToList();
+    }
+
+    private async Task SaveScenarioAsync(ScenarioDto s)
+    {
+        if (string.IsNullOrWhiteSpace(editName)) { error = "Укажите название."; return; }
+        if (stepTexts.Any(string.IsNullOrWhiteSpace)) { error = "Напишите текст или выберите шаблон."; return; }
+        var marketing = s.Purpose == "Marketing";
+        var steps = s.Steps.OrderBy(x => x.Order)
+            .Select((x, i) => x with { Text = ForServer(MailingText.ForSend(stepTexts[i], marketing, footer)) })
+            .ToList();
+        var ok = false;
+        await RunAsync(async () =>
+        {
+            await Api.UpdateScenarioAsync(s.Id, new ScenarioInputDto(editName.Trim(), s.Purpose, s.Trigger, steps, s.TriggerServiceIds, s.NoVisitDays, s.IsActive));
+            ok = true;
+        }, $"«{editName.Trim()}» сохранена.");
+        if (ok)
+            editing = null;
+    }
+
+    private void EditRule(AutoRuleDto r) => Open("a" + r.Id, r.Name, ForEditor(r.TextTemplate));
+
+    private async Task SaveRuleAsync(AutoRuleDto r)
+    {
+        if (string.IsNullOrWhiteSpace(editName)) { error = "Укажите название."; return; }
+        if (string.IsNullOrWhiteSpace(editText)) { error = "Напишите текст или выберите шаблон."; return; }
+        var ok = false;
+        await RunAsync(async () =>
+        {
+            await Api.UpdateAutoRuleAsync(r.Id, RuleInput(r, editName.Trim(), ForServer(MailingText.ForSend(editText, r.Purpose == "Marketing", footer)), r.IsActive));
+            ok = true;
+        }, $"«{editName.Trim()}» сохранена.");
+        if (ok)
+            editing = null;
+    }
+
+    private Task DeleteScenarioAsync(ScenarioDto s) => DeleteAsync(() => Api.DeleteScenarioAsync(s.Id), s.Name);
+    private Task DeleteRuleAsync(AutoRuleDto r) => DeleteAsync(() => Api.DeleteAutoRuleAsync(r.Id), r.Name);
+
+    private async Task DeleteAsync(Func<Task> action, string name)
+    {
+        confirmDelete = null;
+        await RunAsync(action, $"«{name}» удалена.");
+    }
+
+    private static AutoRuleInputDto RuleInput(AutoRuleDto r, string name, string text, bool active) => new()
+    {
+        Name = name,
+        Trigger = Enum.Parse<AutoRuleTrigger>(r.Trigger),
+        Purpose = Enum.Parse<MessagePurpose>(r.Purpose),
+        TextTemplate = text,
+        DaysOffset = r.DaysOffset,
+        SendTime = r.SendTime,
+        IsActive = active,
+    };
+
     private Task ToggleScenarioAsync(ScenarioDto s) => RunAsync(
         () => Api.UpdateScenarioAsync(s.Id, new ScenarioInputDto(s.Name, s.Purpose, s.Trigger, s.Steps, s.TriggerServiceIds, s.NoVisitDays, !s.IsActive)),
         s.IsActive ? $"«{s.Name}» выключена." : $"«{s.Name}» включена.");
 
     private Task ToggleRuleAsync(AutoRuleDto r) => RunAsync(
-        () => Api.UpdateAutoRuleAsync(r.Id, new AutoRuleInputDto
-        {
-            Name = r.Name,
-            Trigger = Enum.Parse<AutoRuleTrigger>(r.Trigger),
-            Purpose = Enum.Parse<MessagePurpose>(r.Purpose),
-            TextTemplate = r.TextTemplate,
-            DaysOffset = r.DaysOffset,
-            SendTime = r.SendTime,
-            IsActive = !r.IsActive,
-        }),
+        () => Api.UpdateAutoRuleAsync(r.Id, RuleInput(r, r.Name, r.TextTemplate, !r.IsActive)),
         r.IsActive ? $"«{r.Name}» выключена." : $"«{r.Name}» включена.");
 }

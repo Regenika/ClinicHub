@@ -18,6 +18,8 @@ public static class RuText
         "Partial" => "Отправлена частично",
         "Failed" => "Ошибка отправки",
         "Rejected" => "Отклонена",
+        "Paused" => "На паузе",
+        "Edited" => "Изменена (есть новая версия)",
         _ => value ?? "",
     };
 
@@ -29,6 +31,7 @@ public static class RuText
         "Sent" => "отправлено",
         "Failed" => "ошибка",
         "Skipped" => "пропущено",
+        "Replaced" => "текст изменён — в новой версии",
         _ => value ?? "",
     };
 
