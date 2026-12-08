@@ -2,13 +2,14 @@
 #
 # Включить (один раз, от имени администратора):
 #   powershell -ExecutionPolicy Bypass -File https-setup.ps1 -Domain regenika.valsot.ru [-HttpsPort 8443] [-AllowExternalAdmin]
-# Перед этим: A-запись домена → внешний IP клиники; на роутере проброс внешнего порта 80 → этот компьютер, порт 80.
+# Перед этим: A-запись домена → внешний IP клиники; в reg.ru включён API (альтернативный пароль, разрешённый IP);
+# на роутере внешний порт → этот компьютер, порт 8443.
 # Выключить HTTPS (сайт останется на http://*:8080):
 #   powershell -ExecutionPolicy Bypass -File C:\ClinicHub\Certs\https-setup.ps1 -Remove
 #
 # Как работает:
-#   - сертификат выдаёт Let's Encrypt через проверку HTTP (Posh-ACME, плагин WebSelfHost): на время проверки
-#     скрипт сам слушает порт 80, в остальное время на нём ничего не работает. Ни ключей API, ни паролей не нужно;
+#   - сертификат выдаёт Let's Encrypt через проверку DNS (Posh-ACME, плагин Regru): TXT-запись ставится через API reg.ru,
+#     открывать порты не нужно. Окно один раз спросит логин и альтернативный пароль API reg.ru;
 #   - сайт слушает http://*:8080 (сеть клиники) и https://*:8443 (наружу через проброс на роутере);
 #     настройки — переменные окружения службы «ClinicHub Web», их не трогают ни установщик, ни автообновление;
 #   - задача Планировщика «ClinicHub HTTPS Renew» от SYSTEM каждую ночь в 4:15 и при запуске компьютера
@@ -143,17 +144,22 @@ Import-Module Posh-ACME
 $ip = (Resolve-DnsName $Domain -Type A -Server 1.1.1.1 -ErrorAction SilentlyContinue | Where-Object Type -eq "A" | Select-Object -First 1).IPAddress
 Log "Домен $Domain указывает на $(if ($ip) { $ip } else { '(адрес не найден)' })"
 Set-PAServer LE_PROD
-# Проверка HTTP: Let's Encrypt приходит на http://домен/.well-known/acme-challenge/ (порт 80, проброс на роутере).
+# Проверка через DNS: Posh-ACME ставит TXT-запись _acme-challenge в DNS reg.ru через их API.
+# В reg.ru: Настройки API → альтернативный пароль и разрешённый IP — тот, с которого этот компьютер выходит в интернет.
 Get-NetFirewallRule -DisplayName $AcmeFirewallRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName $AcmeFirewallRule -Direction Inbound -Protocol TCP -LocalPort 80 `
-    -Action Allow -Profile Any -RemoteAddress Any | Out-Null
+$credFile = Join-Path $Root "regru.cred"
 # На чистой установке учётной записи ACME ещё нет, и Get-PACertificate тогда бросает ошибку.
 $cert = $null
 if (Get-PAAccount) { $cert = Get-PACertificate $Domain -ErrorAction SilentlyContinue }
 if (-not $cert) {
-    Log "Запрашиваю сертификат Let's Encrypt для $Domain (проверка по HTTP через порт 80, около минуты)"
-    $cert = New-PACertificate $Domain -AcceptTOS -Plugin WebSelfHost -PluginArgs @{ WSHPort = 80; WSHTimeout = 120 } -Force
-    if (-not $cert) { throw "Let's Encrypt не выдал сертификат (подробности выше). Проверьте проброс порта 80 на роутере." }
+    $login = Read-Host "Логин reg.ru"
+    $pass = Read-Host "Альтернативный пароль API reg.ru (не пароль от кабинета)" -AsSecureString
+    if (-not $login -or $pass.Length -eq 0) { throw "Логин или пароль reg.ru не введены." }
+    $cred = New-Object System.Management.Automation.PSCredential ($login.Trim(), $pass)
+    Log "Запрашиваю сертификат Let's Encrypt для $Domain (проверка через DNS reg.ru, 2–5 минут)"
+    # Posh-ACME сохраняет данные плагина зашифрованными в своей папке — их и использует ночное продление.
+    $cert = New-PACertificate $Domain -AcceptTOS -Plugin Regru -PluginArgs @{ RegRuCredential = $cred } -DnsSleep 180 -Force
+    if (-not $cert) { throw "Let's Encrypt не выдал сертификат (подробности выше). Проверьте настройки API в reg.ru." }
 } else {
     Log "Сертификат уже есть, до $($cert.NotAfter.ToString('yyyy-MM-dd'))"
 }
