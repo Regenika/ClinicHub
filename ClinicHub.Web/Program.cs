@@ -94,6 +94,14 @@ builder.Configuration.GetSection("Api").Bind(mailingOptions);
 mailingOptions.KeyFile = builder.Configuration["Panel:KeyFile"] ?? mailingOptions.KeyFile;
 builder.Services.AddSingleton(mailingOptions);
 builder.Services.AddHttpClient<MailingApi>(c => c.Timeout = TimeSpan.FromSeconds(120));
+// Приложение для телефона (SmsAgent): свежий APK с GitHub Releases, телефоны скачивают его с сайта по сети клиники.
+builder.Services.AddHttpClient(SmsAgentApk.HttpClientName, c =>
+{
+    c.Timeout = Timeout.InfiniteTimeSpan; // сроки задаёт SmsAgentApk: 30 с на список, 10 мин на файл
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("ClinicHub-Web");
+});
+builder.Services.AddSingleton<SmsAgentApk>();
+builder.Services.AddHostedService<SmsAgentApkRefresher>();
 
 // Кириллицу в HTML отдаём как есть, а не &#x...; — страницы короче и читаемее. Опасные символы (<, >, &, ") по-прежнему экранируются.
 builder.Services.AddWebEncoders(o => o.TextEncoderSettings = new TextEncoderSettings(UnicodeRanges.All));
@@ -181,6 +189,7 @@ static Task WriteWaitPage(HttpContext context, int seconds, string title, string
 app.MapStaticAssets();
 app.MapSeoEndpoints();
 app.MapMediaEndpoints();
+app.MapSmsAgentApk();
 // Выход из админки: обычная форма POST с антифорджери-токеном (кнопка в шапке админки).
 // Токен проверяем явно: у эндпоинта без привязки формы метаданные антифорджери запрос сами не отклоняют.
 app.MapPost(AdminAuth.LogoutPath, async (HttpContext context, IAntiforgery antiforgery) =>
