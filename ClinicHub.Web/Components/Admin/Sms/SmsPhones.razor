@@ -89,8 +89,24 @@
                         }
                         <span class="muted small">@LastSeen(p)</span>
                     </div>
-                    <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => ToggleAsync(p)">@(p.IsActive ? "Не отправлять с него" : "Отправлять с него")</button>
+                    <div class="m-actions">
+                        <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => ToggleAsync(p)">@(p.IsActive ? "Не отправлять с него" : "Отправлять с него")</button>
+                        @if (deleteId == p.Id)
+                        {
+                            <button type="button" class="btn btn--sm" disabled="@busy" @onclick="() => DeleteAsync(p)">Да, удалить</button>
+                            <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => deleteId = null">Отмена</button>
+                        }
+                        else if (!p.IsOnline || !p.IsActive)
+                        {
+                            <button type="button" class="btn btn--outline btn--sm" disabled="@busy" @onclick="() => deleteId = p.Id">Удалить</button>
+                        }
+                    </div>
                 </div>
+                @if (deleteId == p.Id)
+                {
+                    <p class="small" role="alert">Удалить «@p.PhoneNumber»? Его SIM пропадут из списка, неотправленные SMS вернутся в общую очередь,
+                        история отправок останется. Если этот телефон снова подключится, он появится как новый.</p>
+                }
                 @if (p.SimCards.Count == 0)
                 {
                     <p class="muted small">SIM-карт телефон ещё не сообщил.</p>
@@ -175,6 +191,14 @@
         balanceSim = s.Id;
         balance = s.Balance;
     }
+
+    private int? deleteId;
+
+    private async Task DeleteAsync(PhoneDto p) => await RunAsync(async () =>
+    {
+        await Api.DeletePhoneAsync(p.Id);
+        deleteId = null;
+    }, $"Телефон {p.PhoneNumber} удалён.");
 
     private async Task ToggleAsync(PhoneDto p) => await RunAsync(() => Api.SetPhoneActiveAsync(p.Id, !p.IsActive),
         p.IsActive ? $"С {p.PhoneNumber} больше не отправляем." : $"{p.PhoneNumber} снова отправляет.");

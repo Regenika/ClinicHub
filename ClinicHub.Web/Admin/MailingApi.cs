@@ -70,6 +70,7 @@ public sealed class MailingApi(HttpClient http, MailingApiOptions options, Authe
     public Task DeleteTemplateAsync(int id) => SendAsync<JsonElement>(HttpMethod.Delete, $"api/message-templates/{id}", null);
 
     public Task<List<PhoneDto>> PhonesAsync() => GetAsync<List<PhoneDto>>("api/phones");
+    public Task DeletePhoneAsync(int id) => SendAsync<JsonElement>(HttpMethod.Delete, $"api/phones/{id}", null);
     public Task SetPhoneActiveAsync(int id, bool active) => PostAsync<JsonElement>($"api/phones/{id}/{(active ? "activate" : "deactivate")}", null);
     public Task SetBalanceAsync(int simId, int balance) => PostAsync<JsonElement>($"api/phones/sim/{simId}/balance", new SetBalanceDto { NewBalance = balance, Reason = "введено в панели" });
     public Task<DashboardSummaryDto> DashboardAsync() => GetAsync<DashboardSummaryDto>("api/dashboard/summary");

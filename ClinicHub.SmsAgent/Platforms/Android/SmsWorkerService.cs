@@ -9,7 +9,9 @@ namespace ClinicHub.SmsAgent;
 /// <summary>Фоновый сервис: heartbeat + опрос задач + отправка SMS + отчёт о результате.</summary>
 // ForegroundServiceType обязателен в самом атрибуте: на Android 14+ вызов StartForeground с типом,
 // которого нет в манифесте этого сервиса, роняет приложение (InvalidForegroundServiceTypeException).
-[Service(Exported = false, ForegroundServiceType = Android.Content.PM.ForegroundService.TypeDataSync)]
+// На Android 15 у dataSync лимит 6 часов в сутки (потом «Time limit already exhausted»), поэтому с Android 14
+// сервис запускается как specialUse — без лимита. На старых версиях specialUse нет, там остаётся dataSync.
+[Service(Exported = false, ForegroundServiceType = Android.Content.PM.ForegroundService.TypeDataSync | Android.Content.PM.ForegroundService.TypeSpecialUse)]
 public class SmsWorkerService : Service
 {
     public const string ActionStart = "ClinicHub.SmsAgent.ACTION_START";
@@ -78,7 +80,10 @@ public class SmsWorkerService : Service
     private void StartForegroundCore(string status)
     {
         var notification = BuildNotification(status);
-        StartForeground(NotificationId, notification, Android.Content.PM.ForegroundService.TypeDataSync);
+        var type = OperatingSystem.IsAndroidVersionAtLeast(34)
+            ? Android.Content.PM.ForegroundService.TypeSpecialUse
+            : Android.Content.PM.ForegroundService.TypeDataSync;
+        StartForeground(NotificationId, notification, type);
     }
 
     private Notification BuildNotification(string status)
