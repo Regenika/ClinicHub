@@ -40,3 +40,15 @@
 - Сервер: C:\ClinicHub\Api\logs; сайт: C:\ClinicHub\Web\logs.
 - «Нет связи с сервером рассылок» в разделе «SMS»: Пуск → «Службы» → перезапустить «ClinicHub API», затем «ClinicHub Web».
 - Вернуть прошлую версию: распаковать прошлый архив обновления и запустить его update.cmd.
+
+АВТООБНОВЛЕНИЕ (без участия человека)
+====================================
+
+Один раз, от имени администратора, из папки распакованного архива:
+  powershell -ExecutionPolicy Bypass -File auto-update.ps1 -Register
+  (-Hours 21-7 — ставить обновления только ночью; -Port — если сайт не на 8080)
+Дальше компьютер раз в 10 минут и после каждой перезагрузки сам проверяет релизы clinic-v* на GitHub
+и ставит новый так же, как update.cmd: копия базы → сервер → сайт → проверка. Git и .NET на компьютере не нужны.
+Журнал: C:\ClinicHub\Updater\logs. Приостановить: создать файл C:\ClinicHub\Updater\pause.txt.
+Выключить: powershell -ExecutionPolicy Bypass -File C:\ClinicHub\Updater\auto-update.ps1 -Unregister
+Вернуть прошлую версию: положить pause.txt и запустить update.cmd из C:\ClinicHub\Updater\pkg\<прошлый релиз>.
