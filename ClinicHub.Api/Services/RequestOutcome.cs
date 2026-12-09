@@ -21,4 +21,16 @@ public static class RequestOutcome
             : sent == 0 ? RequestStatus.Failed
             : RequestStatus.Partial;
     }
+
+    /// <summary>
+    /// Выставить итоговый статус, если все получатели в конечном статусе. Изменённая рассылка (<see cref="RequestStatus.Edited"/>)
+    /// так и остаётся «изменённой»: отчёт телефона за сообщение, выданное до изменения, её статус не меняет.
+    /// </summary>
+    public static void Settle(SmsRequest request)
+    {
+        if (request.Status == RequestStatus.Edited)
+            return;
+        if (Final(request.Recipients) is { } final)
+            request.Status = final;
+    }
 }

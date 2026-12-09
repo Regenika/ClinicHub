@@ -80,7 +80,35 @@ public class SmsRequestOutDto
 
     /// <summary>Пропущено по правилам (нет согласия, отписка).</summary>
     public int SkippedCount { get; set; }
+
+    /// <summary>Не ушло этим текстом: текст изменили, сообщения перешли в новую версию.</summary>
+    public int ReplacedCount { get; set; }
+
+    /// <summary>Новая версия (текст изменили) — для ссылки «новая версия» в списке и журнале.</summary>
+    public int? ReplacedById { get; set; }
+    public DateTime? ReplacedAt { get; set; }
+
+    /// <summary>Предыдущая версия, если эта рассылка — изменённый текст другой.</summary>
+    public int? PreviousVersionId { get; set; }
     public List<RecipientOutDto> Recipients { get; set; } = new();
+}
+
+/// <summary>Новый текст действующей рассылки: POST /api/requests/{id}/text.</summary>
+public class ChangeRequestTextDto
+{
+    /// <summary>Текст как в мастере: «{Имя}» / «{name}» заменятся на имя, подпись к рекламе уже добавлена панелью.</summary>
+    public string TextTemplate { get; set; } = "";
+}
+
+/// <summary>Итог изменения текста: старая версия и новая.</summary>
+public class ChangeRequestTextResultDto
+{
+    public int OldId { get; set; }
+    public int NewId { get; set; }
+    /// <summary>Сколько сообщений перешло в новую версию (уйдут новым текстом).</summary>
+    public int Moved { get; set; }
+    /// <summary>Сколько уже выдано телефонам — уйдут старым текстом, отозвать нельзя.</summary>
+    public int AlreadyOnPhones { get; set; }
 }
 
 /// <summary>Расчёт рассылки до запуска: POST /api/requests/estimate.</summary>
@@ -126,4 +154,7 @@ public class RecipientLogDto
     public DateTime? SendAfter { get; set; }
     public DateTime? SentAt { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>Новая версия рассылки, если текст изменили (для Status = Replaced — куда ушло сообщение).</summary>
+    public int? ReplacedByRequestId { get; set; }
 }

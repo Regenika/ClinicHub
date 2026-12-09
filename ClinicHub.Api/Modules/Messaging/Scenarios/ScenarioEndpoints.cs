@@ -56,7 +56,8 @@ public static class ScenarioEndpoints
     }
 
     /// <summary>
-    /// Правка сценария не трогает уже запланированные напоминания: у них свой текст и дата, их видно и можно поправить.
+    /// Правка сценария не трогает дату уже запланированных напоминаний. Текст шага меняется и в ещё не отправленных
+    /// напоминаниях этого шага — кроме тех, чей текст правили вручную (их не перетираем). Отправленные остаются как были.
     /// Выключение сценария отменит его напоминания при отправке («сценарий выключен»).
     /// </summary>
     private static async Task<IResult> UpdateScenario(
@@ -75,11 +76,43 @@ public static class ScenarioEndpoints
                 r.StepId = null;
         }
 
+        var oldTexts = s.Steps.ToDictionary(x => x.Id, x => x.Text);
         if (await ApplyAsync(s, dto, db, ct) is { } error)
             return Results.BadRequest(error);
-        s.UpdatedAt = clock.GetUtcNow().UtcDateTime;
+        var now = clock.GetUtcNow().UtcDateTime;
+        s.UpdatedAt = now;
+        await RetextPlannedAsync(db, s, oldTexts, now, ct);
         await db.SaveChangesAsync(ct);
         return Results.Ok(ToDto(s));
+    }
+
+    /// <summary>
+    /// Новый текст шага — в запланированные (ещё не отправленные) напоминания этого шага. Напоминание, чей текст
+    /// не совпадает со старым текстом шага для этого пациента, правили вручную — его не трогаем.
+    /// </summary>
+    public static async Task<int> RetextPlannedAsync(
+        ClinicHubDbContext db, CareScenario s, IReadOnlyDictionary<int, string> oldTexts, DateTime nowUtc, CancellationToken ct)
+    {
+        var changed = s.Steps
+            .Where(x => oldTexts.TryGetValue(x.Id, out var was) && was != x.Text)
+            .ToDictionary(x => x.Id, x => x.Text);
+        if (changed.Count == 0)
+            return 0;
+
+        var stepIds = changed.Keys.ToList();
+        var planned = await db.PlannedReminders.Include(r => r.Patient)
+            .Where(r => r.Status == ReminderStatus.Planned && r.StepId != null && stepIds.Contains(r.StepId.Value))
+            .ToListAsync(ct);
+        var n = 0;
+        foreach (var r in planned)
+        {
+            if (r.Patient is null || r.Text != ReminderText.Render(oldTexts[r.StepId!.Value], r.Patient))
+                continue;
+            r.Text = ReminderText.Render(changed[r.StepId.Value], r.Patient);
+            r.UpdatedAt = nowUtc;
+            n++;
+        }
+        return n;
     }
 
     /// <summary>Удаление сценария: его запланированные напоминания отменяются, история (отправленные) остаётся.</summary>

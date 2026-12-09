@@ -29,5 +29,14 @@ public class SmsRequest
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>Новая версия этой рассылки (текст изменили). Заполнено — статус <see cref="RequestStatus.Edited"/>.</summary>
+    public int? ReplacedById { get; set; }
+
+    /// <summary>Когда текст изменили (UTC).</summary>
+    public DateTime? ReplacedAt { get; set; }
+
+    /// <summary>Предыдущая версия: эта рассылка создана изменением текста той.</summary>
+    public int? PreviousVersionId { get; set; }
+
     public List<RequestRecipient> Recipients { get; set; } = new();
 }

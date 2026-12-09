@@ -418,7 +418,11 @@ public static class AgentEndpoints
         var failed = recs.Count(r => r.Status is RecipientStatus.Failed or RecipientStatus.Skipped);
         var sent = recs.Count(r => r.Status == RecipientStatus.Sent);
 
-        if (Services.RequestOutcome.Final(recs) is { } final)
+        if (request.Status == RequestStatus.Edited)
+        {
+            // Текст изменили: отчёт за сообщение, выданное телефону до изменения, статус «изменена» не меняет.
+        }
+        else if (Services.RequestOutcome.Final(recs) is { } final)
         {
             request.Status = final;
         }

@@ -123,6 +123,9 @@ public class ClinicHubDbContext : DbContext
             e.HasIndex(r => r.Status);
             e.HasOne(r => r.CreatedBy).WithMany().HasForeignKey(r => r.CreatedById).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(r => r.ApprovedBy).WithMany().HasForeignKey(r => r.ApprovedById).OnDelete(DeleteBehavior.NoAction);
+            // Версии рассылки при изменении текста: старая → новая и обратно. Удалять версии каскадом нельзя — история.
+            e.HasOne<SmsRequest>().WithMany().HasForeignKey(r => r.ReplacedById).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne<SmsRequest>().WithMany().HasForeignKey(r => r.PreviousVersionId).OnDelete(DeleteBehavior.NoAction);
         });
 
         // Получатели заявки

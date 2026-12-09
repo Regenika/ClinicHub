@@ -27,6 +27,8 @@ public static class RequestsEndpoints
         group.MapPost("/{id:int}/pause", Pause);
         group.MapPost("/{id:int}/resume", Resume);
         group.MapPost("/{id:int}/cancel", Cancel);
+        // Изменить текст действующей рассылки: неотправленное уходит в новую версию, старая — «изменена».
+        group.MapPost("/{id:int}/text", ChangeText);
         group.MapPost("/estimate", Estimate);
         group.MapGet("/recipients", GetRecipients);
 
@@ -65,6 +67,10 @@ public static class RequestsEndpoints
                 SentCount = r.Recipients.Count(x => x.Status == RecipientStatus.Sent),
                 FailedCount = r.Recipients.Count(x => x.Status == RecipientStatus.Failed),
                 SkippedCount = r.Recipients.Count(x => x.Status == RecipientStatus.Skipped),
+                ReplacedCount = r.Recipients.Count(x => x.Status == RecipientStatus.Replaced),
+                ReplacedById = r.ReplacedById,
+                ReplacedAt = r.ReplacedAt,
+                PreviousVersionId = r.PreviousVersionId,
             })
             .ToListAsync();
 
@@ -91,6 +97,10 @@ public static class RequestsEndpoints
                 SentCount = r.Recipients.Count(x => x.Status == RecipientStatus.Sent),
                 FailedCount = r.Recipients.Count(x => x.Status == RecipientStatus.Failed),
                 SkippedCount = r.Recipients.Count(x => x.Status == RecipientStatus.Skipped),
+                ReplacedCount = r.Recipients.Count(x => x.Status == RecipientStatus.Replaced),
+                ReplacedById = r.ReplacedById,
+                ReplacedAt = r.ReplacedAt,
+                PreviousVersionId = r.PreviousVersionId,
                 Recipients = r.Recipients.Select(rec => new RecipientOutDto
                 {
                     Id = rec.Id,
@@ -298,6 +308,8 @@ public static class RequestsEndpoints
             return Results.NotFound();
         if (request.Status is RequestStatus.Sent or RequestStatus.Failed or RequestStatus.Partial or RequestStatus.Rejected)
             return Results.BadRequest("Рассылка уже закончена.");
+        if (request.Status == RequestStatus.Edited)
+            return Results.BadRequest("Текст этой рассылки изменили — остановите новую версию.");
 
         await DequeuePendingAsync(db, request, ct);
         foreach (var rec in request.Recipients.Where(r => r.Status is RecipientStatus.Pending or RecipientStatus.Scheduled))
@@ -308,6 +320,117 @@ public static class RequestsEndpoints
         request.Status = request.Recipients.Any(r => r.Status == RecipientStatus.Sent) ? RequestStatus.Partial : RequestStatus.Rejected;
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { request.Id, Status = request.Status.ToString() });
+    }
+
+    private static async Task<IResult> ChangeText(
+        int id, ChangeRequestTextDto dto, Data.ClinicHubDbContext db, IHttpContextAccessor http, CancellationToken ct)
+    {
+        var (result, error) = await ChangeTextAsync(db, id, dto.TextTemplate, http.HttpContext?.User.GetUserId(), DateTime.UtcNow, ct);
+        if (error == NotFound)
+            return Results.NotFound();
+        return error is not null ? Results.BadRequest(error) : Results.Ok(result);
+    }
+
+    private const string NotFound = "not-found";
+
+    /// <summary>
+    /// Изменить текст действующей рассылки. Рассылка не правится на месте, а получает новую версию:
+    /// <list type="bullet">
+    /// <item>отправленное, ошибки и пропуски остаются в старой версии как были;</item>
+    /// <item>кто ещё ждёт (в том числе стоит в очереди, но не выдан телефону) — переходит в новую версию с новым текстом,
+    ///   а в старой помечается «Replaced» — «текст изменили», со ссылкой на новую версию;</item>
+    /// <item>уже выданное телефону отозвать нельзя — уйдёт старым текстом и останется в старой версии;</item>
+    /// <item>старая версия получает статус <see cref="RequestStatus.Edited"/> («изменена»), а не «остановлена».</item>
+    /// </list>
+    /// Новая версия наследует цель, режим и время запуска; на паузе была старая — на паузе и новая.
+    /// Согласия проверяются как обычно — при постановке в очередь и перед выдачей телефону.
+    /// </summary>
+    public static async Task<(ChangeRequestTextResultDto? Result, string? Error)> ChangeTextAsync(
+        Data.ClinicHubDbContext db, int id, string? textTemplate, int? userId, DateTime nowUtc, CancellationToken ct)
+    {
+        var text = textTemplate?.Trim() ?? "";
+        if (text.Length == 0)
+            return (null, "Напишите новый текст.");
+
+        var old = await db.SmsRequests.Include(r => r.Recipients).FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (old is null)
+            return (null, NotFound);
+        if (old.Status == RequestStatus.Edited && old.ReplacedById is int newer)
+            return (null, $"Текст этой рассылки уже изменили — меняйте новую версию (№{newer}).");
+        if (old.Status is not (RequestStatus.Created or RequestStatus.Approved or RequestStatus.Scheduled
+            or RequestStatus.Sending or RequestStatus.Paused))
+            return (null, "Текст можно изменить только у рассылки, которая ещё идёт, ждёт запуска или на паузе.");
+        if (string.Equals(text, old.TextTemplate?.Trim(), StringComparison.Ordinal))
+            return (null, "Текст не изменился.");
+
+        // Сначала снимаем из очереди то, что ещё не выдано телефонам (как при паузе): эти сообщения уйдут новым текстом.
+        await DequeuePendingAsync(db, old, ct);
+
+        // Выданное телефону (задача Assigned) получатель видит как «в очереди», но отозвать его уже нельзя: оно уйдёт
+        // старым текстом. Такие сообщения не переносим, иначе пациент получил бы оба текста.
+        var recipientIds = old.Recipients.Select(r => r.Id).ToList();
+        var onPhoneIds = (await db.SmsQueue
+            .Where(q => q.Status == QueueItemStatus.Assigned && recipientIds.Contains(q.RecipientId))
+            .Select(q => q.RecipientId).ToListAsync(ct)).ToHashSet();
+        var waiting = old.Recipients
+            .Where(r => r.Status is RecipientStatus.Pending or RecipientStatus.Scheduled && !onPhoneIds.Contains(r.Id))
+            .ToList();
+        if (waiting.Count == 0)
+            return (null, "Все сообщения этой рассылки уже отправлены или выданы телефонам — менять нечего.");
+
+        var patientIds = waiting.Where(r => r.PatientId != null).Select(r => r.PatientId!.Value).Distinct().ToList();
+        var names = await db.Patients.Where(p => patientIds.Contains(p.Id))
+            .Select(p => new { p.Id, p.FullName }).ToDictionaryAsync(p => p.Id, p => p.FullName, ct);
+
+        var next = new SmsRequest
+        {
+            Type = old.Type,
+            Purpose = old.Purpose,
+            Title = old.Title,
+            // Была на паузе — новая версия тоже ждёт «Продолжить»; иначе планировщик сразу поставит её в очередь.
+            Status = old.Status == RequestStatus.Paused ? RequestStatus.Paused : RequestStatus.Approved,
+            SendMode = old.SendMode,
+            PlannedSendAt = old.PlannedSendAt,
+            TextTemplate = text,
+            ExternalId = old.ExternalId,
+            CreatedById = userId ?? old.CreatedById,
+            ApprovedById = userId ?? old.ApprovedById,
+            ApprovedAt = nowUtc,
+            CreatedAt = nowUtc,
+            PreviousVersionId = old.Id,
+        };
+
+        foreach (var rec in waiting)
+        {
+            var message = Personalize(text, rec.PatientId is int pid ? names.GetValueOrDefault(pid) : null);
+            if (string.IsNullOrWhiteSpace(message))
+                continue;
+            next.Recipients.Add(new RequestRecipient
+            {
+                PatientId = rec.PatientId,
+                Phone = rec.Phone,
+                MessageText = message,
+                SmsSegments = SmsSegmentCalculator.CountSegments(message),
+                AppointmentAt = rec.AppointmentAt,
+                SendAfter = rec.SendAfter,
+            });
+        }
+
+        db.SmsRequests.Add(next);
+        await db.SaveChangesAsync(ct); // нужен Id новой версии
+
+        foreach (var rec in waiting)
+        {
+            rec.Status = RecipientStatus.Replaced;
+            rec.SkipReason = $"текст изменили — сообщение уйдёт в новой версии (№{next.Id})";
+        }
+        old.Status = RequestStatus.Edited;
+        old.ReplacedById = next.Id;
+        old.ReplacedAt = nowUtc;
+        await db.SaveChangesAsync(ct);
+
+        var onPhones = old.Recipients.Count(r => r.Status == RecipientStatus.Sending || onPhoneIds.Contains(r.Id));
+        return (new ChangeRequestTextResultDto { OldId = old.Id, NewId = next.Id, Moved = next.Recipients.Count, AlreadyOnPhones = onPhones }, null);
     }
 
     private static async Task DequeuePendingAsync(Data.ClinicHubDbContext db, SmsRequest request, CancellationToken ct)
@@ -449,6 +572,7 @@ public static class RequestsEndpoints
                 SentAt = r.SentAt,
                 CreatedAt = r.Request.CreatedAt,
                 LastError = r.QueueItems.OrderByDescending(q => q.Id).Select(q => q.LastError).FirstOrDefault(),
+                ReplacedByRequestId = r.Request.ReplacedById,
             })
             .ToListAsync();
         return Results.Ok(rows);
@@ -484,7 +608,7 @@ public static class RequestsEndpoints
         if (request is null)
             return Results.NotFound();
 
-        if (request.Status is RequestStatus.Sent or RequestStatus.Sending or RequestStatus.Failed)
+        if (request.Status is RequestStatus.Sent or RequestStatus.Sending or RequestStatus.Failed or RequestStatus.Edited)
             return Results.BadRequest($"Нельзя отменить заявку в статусе {request.Status}.");
 
         request.Status = RequestStatus.Rejected;
@@ -505,7 +629,7 @@ public static class RequestsEndpoints
         if (request is null)
             return Results.NotFound();
 
-        if (request.Status is RequestStatus.Sent or RequestStatus.Sending or RequestStatus.Partial or RequestStatus.Failed)
+        if (request.Status is RequestStatus.Sent or RequestStatus.Sending or RequestStatus.Partial or RequestStatus.Failed or RequestStatus.Edited)
             return Results.BadRequest($"Нельзя отправить заявку в статусе {request.Status}.");
 
         request.SendMode = SendMode.Now;
@@ -560,5 +684,9 @@ public static class RequestsEndpoints
         SentCount = r.Recipients.Count(x => x.Status == RecipientStatus.Sent),
         FailedCount = r.Recipients.Count(x => x.Status == RecipientStatus.Failed),
         SkippedCount = r.Recipients.Count(x => x.Status == RecipientStatus.Skipped),
+        ReplacedCount = r.Recipients.Count(x => x.Status == RecipientStatus.Replaced),
+        ReplacedById = r.ReplacedById,
+        ReplacedAt = r.ReplacedAt,
+        PreviousVersionId = r.PreviousVersionId,
     };
 }

@@ -32,10 +32,14 @@ public static class MailingText
         "Partial" => ("Завершена частично", ""),
         "Failed" => ("Не ушла", "m-chip--bad"),
         "Rejected" => ("Остановлена", ""),
+        "Edited" => ("Изменена", ""),
         _ => (status, ""),
     };
 
     public static bool IsRunning(string status) => status is "Created" or "Approved" or "Scheduled" or "Sending";
+
+    /// <summary>Можно ли изменить текст: рассылка ещё идёт, ждёт запуска или на паузе.</summary>
+    public static bool CanChangeText(string status) => IsRunning(status) || status == "Paused";
 
     /// <summary>Статус одного сообщения в журнале.</summary>
     public static (string Text, string Css) RecipientStatus(string status) => status switch
@@ -43,6 +47,7 @@ public static class MailingText
         "Sent" => ("Отправлено", "m-chip--ok"),
         "Failed" => ("Не ушло", "m-chip--bad"),
         "Skipped" => ("Пропущено", ""),
+        "Replaced" => ("Текст изменён", ""),
         "Pending" => ("Ждёт", "m-chip--wait"),
         "Scheduled" or "Sending" => ("В очереди", "m-chip--wait"),
         _ => (status, ""),

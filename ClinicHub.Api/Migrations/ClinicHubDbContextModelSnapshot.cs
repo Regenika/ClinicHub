@@ -1144,12 +1144,21 @@ namespace ClinicHub.Api.Migrations
                     b.Property<DateTime?>("PlannedSendAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("PreviousVersionId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Purpose")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasDefaultValue("Marketing");
+
+                    b.Property<DateTime?>("ReplacedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ReplacedById")
+                        .HasColumnType("integer");
 
                     b.Property<string>("SendMode")
                         .IsRequired()
@@ -1179,6 +1188,10 @@ namespace ClinicHub.Api.Migrations
                     b.HasIndex("ApprovedById");
 
                     b.HasIndex("CreatedById");
+
+                    b.HasIndex("PreviousVersionId");
+
+                    b.HasIndex("ReplacedById");
 
                     b.HasIndex("Status");
 
@@ -1503,6 +1516,16 @@ namespace ClinicHub.Api.Migrations
                     b.HasOne("ClinicHub.Core.Entities.User", "CreatedBy")
                         .WithMany()
                         .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ClinicHub.Core.Entities.SmsRequest", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousVersionId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ClinicHub.Core.Entities.SmsRequest", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacedById")
                         .OnDelete(DeleteBehavior.NoAction);
 
                     b.Navigation("ApprovedBy");
