@@ -1,0 +1,140 @@
+@page "/admin/sms/prilozhenie"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@layout AdminLayout
+@using QRCoder
+@inject SmsAgentApk Apk
+@inject NavigationManager Nav
+
+<PageTitle>Приложение для телефона — SMS</PageTitle>
+
+<section class="stack-lg">
+    <div class="admin-head">
+        <h1 class="h2">Приложение для телефона</h1>
+        <button type="button" class="btn btn--outline" disabled="@busy" @onclick="CheckAsync">@(busy ? "Проверяю…" : "Проверить обновление")</button>
+    </div>
+
+    @if (Apk.Current is { } apk && Apk.CurrentFile is not null)
+    {
+        <div class="card stack">
+            <div>
+                <h2 class="h3" style="margin: 0">ClinicHub SMS @apk.Version</h2>
+                <p class="muted small" style="margin: 4px 0 0">
+                    @(apk.PublishedAt is { } p ? $"выпущено {MailingText.When(p)}, " : "")@Megabytes(apk.Size)
+                </p>
+            </div>
+
+            @if (urls.Count > 0)
+            {
+                <div class="m-actions" style="align-items: flex-start; gap: 24px; flex-wrap: wrap">
+                    <img src="@Qr(urls[selected])" alt="QR-код со ссылкой на приложение" width="220" height="220"
+                         style="image-rendering: pixelated; background: #fff; padding: 8px; border-radius: 8px" />
+                    <div class="stack-sm" style="flex: 1 1 260px">
+                        <p style="margin: 0"><b>Отсканируйте камерой телефона</b> — скачается APK. Или наберите в браузере телефона:</p>
+                        <p style="margin: 0"><code style="font-size: 1.1em">@urls[selected]</code></p>
+                        @if (urls.Count > 1)
+                        {
+                            <p class="muted small" style="margin: 0">
+                                Не открывается? Другой адрес этого компьютера:
+                                @for (var i = 0; i < urls.Count; i++)
+                                {
+                                    var index = i;
+                                    if (index != selected)
+                                    {
+                                        <button type="button" class="btn btn--outline btn--sm" @onclick="() => selected = index">@Host(urls[index])</button>
+                                    }
+                                }
+                            </p>
+                        }
+                        <p class="muted small" style="margin: 0">Телефон должен быть в той же сети Wi-Fi, что и этот компьютер. Из интернета ссылка не открывается.</p>
+                    </div>
+                </div>
+            }
+            <div class="m-actions">
+                <a class="btn btn--primary" href="@SmsAgentApk.DownloadPath" download>Скачать APK на этот компьютер</a>
+            </div>
+        </div>
+
+        <div class="card card--soft stack-sm">
+            <h2 class="h3">Как установить или обновить</h2>
+            <ol style="margin: 0; padding-left: 20px; line-height: 1.8">
+                <li>Откройте скачанный файл на телефоне и разрешите установку из браузера.</li>
+                <li><b>Обновление</b> ставится поверх прежней версии: настройки и подключение к серверу сохраняются, телефон в списке остаётся тем же.</li>
+                <li>Если телефон пишет «конфликтует с другим пакетом» — на нём стоит старая тестовая сборка с другой подписью.
+                    Удалите приложение, поставьте заново и нажмите «Подключиться». Старую запись телефона потом удалите на странице
+                    <a href="/admin/sms/telefony">«Телефоны»</a>.</li>
+                <li>Первая установка на Android 13 и новее: «Настройки» → «Приложения» → ClinicHub SMS → ⋮ → «Разрешить ограниченные настройки»,
+                    затем выдайте разрешения «SMS» и «Телефон».</li>
+            </ol>
+        </div>
+    }
+    else if (!busy)
+    {
+        <div class="card stack-sm">
+            <p style="margin: 0">Приложения на сайте пока нет.</p>
+            <p class="muted small" style="margin: 0">
+                Сайт сам берёт свежую версию из выпусков на GitHub (релиз с тегом <code>smsagent-v…</code>) и проверяет их раз в 6 часов.
+                Нажмите «Проверить обновление», чтобы проверить сейчас.
+            </p>
+        </div>
+    }
+
+    @if (Apk.Problem is { } problem)
+    {
+        <div class="form-errors" role="alert">@problem</div>
+    }
+    @if (Apk.LastCheckAt is { } checkedAt)
+    {
+        <p class="muted small" style="margin: 0">Последняя проверка на GitHub: @MailingText.When(checkedAt).</p>
+    }
+</section>
+
+@code {
+    private bool busy;
+    private List<string> urls = new();
+    private int selected;
+
+    protected override void OnInitialized()
+    {
+        // Адрес, по которому открыта админка, подходит телефону, если это не localhost. Иначе — адреса компьютера в сети.
+        var baseUri = new Uri(Nav.BaseUri);
+        if (!baseUri.IsLoopback)
+            urls.Add(new Uri(baseUri, SmsAgentApk.DownloadPath).ToString());
+        foreach (var ip in LanAddresses.Get())
+        {
+            var url = new UriBuilder(Uri.UriSchemeHttp, ip, baseUri.Port, SmsAgentApk.DownloadPath).Uri.ToString();
+            if (!urls.Contains(url))
+                urls.Add(url);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Без нажатия — обычная проверка: не чаще раза в 30 минут, чтобы не упереться в лимит GitHub.
+        if (firstRender)
+            await RunAsync(force: false);
+    }
+
+    private Task CheckAsync() => RunAsync(force: true);
+
+    private async Task RunAsync(bool force)
+    {
+        busy = true;
+        StateHasChanged();
+        try { await Apk.RefreshAsync(force); }
+        finally { busy = false; }
+        StateHasChanged();
+    }
+
+    private static string Qr(string text)
+    {
+        using var generator = new QRCodeGenerator();
+        using var data = generator.CreateQrCode(text, QRCodeGenerator.ECCLevel.M);
+        var png = new PngByteQRCode(data).GetGraphic(8);
+        return "data:image/png;base64," + Convert.ToBase64String(png);
+    }
+
+    private static string Host(string url) => new Uri(url).Host;
+
+    private static string Megabytes(long bytes) => $"{bytes / 1024d / 1024d:0.#} МБ";
+}

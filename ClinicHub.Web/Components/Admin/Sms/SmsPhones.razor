@@ -19,7 +19,7 @@
         <div class="card card--soft stack-sm">
             <h2 class="h3">Как добавить телефон</h2>
             <ol style="margin: 0; padding-left: 20px; line-height: 1.8">
-                <li>Установите на Android-телефон приложение «ClinicHub SMS» (SmsAgent, файл APK).</li>
+                <li>Установите на Android-телефон приложение «ClinicHub SMS»: на странице <a href="/admin/sms/prilozhenie">«Приложение»</a> отсканируйте QR-код телефоном — скачается свежая версия.</li>
                 <li>Подключите телефон к той же сети Wi-Fi, что и этот компьютер (не к гостевой).</li>
                 <li>Откройте приложение и нажмите «Подключиться» — оно само найдёт этот компьютер в сети.</li>
                 <li>Если не нашло: «Дополнительно ▾» → впишите адрес
@@ -148,23 +148,7 @@
         // Сайт стоит на том же компьютере, что и сервер: показываем его адреса в локальной сети для ручного ввода в телефоне.
         if (Uri.TryCreate(ApiOptions.BaseUrl, UriKind.Absolute, out var api))
             apiPort = api.Port;
-        try
-        {
-            addresses = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
-                .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
-                            && n.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Ethernet
-                                or System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211
-                            && !n.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
-                            && !n.Description.Contains("VPN", StringComparison.OrdinalIgnoreCase)
-                            && !n.Description.Contains("TAP", StringComparison.OrdinalIgnoreCase)
-                            && !n.Description.Contains("WireGuard", StringComparison.OrdinalIgnoreCase))
-                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
-                .Select(a => a.Address)
-                .Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !System.Net.IPAddress.IsLoopback(a)
-                            && !a.ToString().StartsWith("169.254."))
-                .Select(a => a.ToString()).Distinct().ToList();
-        }
-        catch (System.Net.NetworkInformation.NetworkInformationException) { }
+        addresses = LanAddresses.Get();
         return LoadAsync();
     }
 
